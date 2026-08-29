@@ -1,6 +1,9 @@
 #include <stdint.h>
 #include <string.h>
 
+extern void epdiy_diagnostic_stage(uint32_t stage);
+extern void epdiy_diagnostic_progress(uint32_t kind, uint32_t value);
+
 #include "../output_common/render_method.h"
 
 #ifdef RENDER_METHOD_LCD
@@ -72,25 +75,35 @@ void lcd_do_update(RenderContext_t *ctx) {
     epd_set_mode(1);
 
     for (uint8_t k = 0; k < ctx->cycle_frames; k++) {
+        epdiy_diagnostic_progress(1, k);  // RAM-only waveform frame index.
         epd_lcd_frame_done_cb((frame_done_func_t)handle_lcd_frame_done, ctx);
         prepare_context_for_next_frame(ctx);
 
         // start both feeder tasks
         xTaskNotifyGive(ctx->feed_tasks[!xPortGetCoreID()]);
         xTaskNotifyGive(ctx->feed_tasks[xPortGetCoreID()]);
+        if (k == 0) epdiy_diagnostic_stage(11);  // feeder tasks notified
 
         // transmission is started in renderer threads, now wait util it's done
+        if (k == 0) epdiy_diagnostic_stage(12);  // waiting for DMA frame_done
         xSemaphoreTake(ctx->frame_done, portMAX_DELAY);
+        epdiy_diagnostic_progress(2, k + 1);  // RAM-only DMA frame count.
+        if (k == 0) epdiy_diagnostic_stage(13);  // DMA frame_done received
 
         for (int i = 0; i < NUM_RENDER_THREADS; i++) {
+            if (k == 0 && i == 0) epdiy_diagnostic_stage(14);  // waiting feeder 0
+            if (k == 0 && i == 1) epdiy_diagnostic_stage(15);  // waiting feeder 1
             xSemaphoreTake(ctx->feed_done_smphr[i], portMAX_DELAY);
+            epdiy_diagnostic_progress(3, ((uint32_t)k << 8) | (uint32_t)(i + 1));
         }
+        if (k == 0) epdiy_diagnostic_stage(16);  // first-frame waits complete
 
         ctx->current_frame++;
 
         // make the watchdog happy.
         vTaskDelay(0);
     }
+    epdiy_diagnostic_stage(17);  // all waveform frames complete
 
     epd_lcd_line_source_cb(NULL, NULL);
     epd_lcd_frame_done_cb(NULL, NULL);
