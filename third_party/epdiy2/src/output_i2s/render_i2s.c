@@ -1,5 +1,7 @@
 #include "render_i2s.h"
 
+extern void epdiy_diagnostic_stage(uint32_t stage);
+
 #include "../output_common/render_method.h"
 
 #ifdef RENDER_METHOD_I2S
@@ -168,13 +170,19 @@ void i2s_do_update(RenderContext_t *ctx) {
         // start both feeder tasks
         xTaskNotifyGive(ctx->feed_tasks[!xPortGetCoreID()]);
         xTaskNotifyGive(ctx->feed_tasks[xPortGetCoreID()]);
+        if (k == 0) epdiy_diagnostic_stage(11);  // feeder tasks notified
 
         // transmission is started in renderer threads, now wait util it's done
+        if (k == 0) epdiy_diagnostic_stage(12);  // waiting for DMA frame_done
         xSemaphoreTake(ctx->frame_done, portMAX_DELAY);
+        if (k == 0) epdiy_diagnostic_stage(13);  // DMA frame_done received
 
         for (int i = 0; i < NUM_RENDER_THREADS; i++) {
+            if (k == 0 && i == 0) epdiy_diagnostic_stage(14);  // waiting feeder 0
+            if (k == 0 && i == 1) epdiy_diagnostic_stage(15);  // feeder 0 done; waiting feeder 1
             xSemaphoreTake(ctx->feed_done_smphr[i], portMAX_DELAY);
         }
+        if (k == 0) epdiy_diagnostic_stage(16);  // first-frame feeder waits complete
 
         ctx->current_frame++;
 
@@ -183,6 +191,7 @@ void i2s_do_update(RenderContext_t *ctx) {
             vTaskDelay(0);
         }
     }
+    epdiy_diagnostic_stage(17);  // all waveform frames complete
 }
 
 void IRAM_ATTR epd_push_pixels_i2s(RenderContext_t *ctx, EpdRect area, short time, int color) {

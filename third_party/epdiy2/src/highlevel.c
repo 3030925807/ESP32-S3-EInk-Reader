@@ -8,6 +8,12 @@
 #include <esp_types.h>
 #include <string.h>
 #include <esp_heap_caps.h>
+
+// Optional one-shot diagnostic hook. Normal builds use this no-op weak
+// implementation; a diagnostic sketch may provide a strong implementation.
+__attribute__((weak)) void epdiy_diagnostic_stage(uint32_t stage) {
+  (void) stage;
+}
 #include <esp_log.h>
 #include <esp_timer.h>
 
@@ -58,6 +64,7 @@ uint8_t* epd_hl_get_framebuffer(EpdiyHighlevelState* state) {
 }
 
 enum EpdDrawError epd_hl_update_screen(EpdiyHighlevelState* state, enum EpdDrawMode mode, int temperature) {
+  epdiy_diagnostic_stage(9);  // high-level update entered
   return epd_hl_update_area(state, mode, temperature, epd_full_screen());
 }
 
@@ -145,6 +152,7 @@ enum EpdDrawError epd_hl_update_area(EpdiyHighlevelState* state, enum EpdDrawMod
   } else if (previously_black) {
       err = epd_draw_base(epd_full_screen(), state->front_fb, diff_area, MODE_PACKING_2PPB | PREVIOUSLY_BLACK | mode, temperature, state->dirty_lines, state->waveform);
   } else {
+      epdiy_diagnostic_stage(10);  // about to enter the renderer
       err = epd_draw_base(epd_full_screen(), state->difference_fb, diff_area, MODE_PACKING_1PPB_DIFFERENCE | mode, temperature, state->dirty_lines, state->waveform);
   }
 
@@ -166,6 +174,7 @@ enum EpdDrawError epd_hl_update_area(EpdiyHighlevelState* state, enum EpdDrawMod
       }
 	}
   }
+  epdiy_diagnostic_stage(18);  // high-level update returning
   return err;
 }
 
