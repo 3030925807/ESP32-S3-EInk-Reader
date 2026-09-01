@@ -3,6 +3,7 @@
 
 extern void epdiy_diagnostic_stage(uint32_t stage);
 extern void epdiy_diagnostic_progress(uint32_t kind, uint32_t value);
+extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
 
 #include "../output_common/render_method.h"
 
@@ -75,18 +76,23 @@ void lcd_do_update(RenderContext_t *ctx) {
     epd_set_mode(1);
 
     for (uint8_t k = 0; k < ctx->cycle_frames; k++) {
+        epdiy_diagnostic_detail(EPD_DIAG_PHASE_BEGIN, k);
         epdiy_diagnostic_progress(1, k);  // RAM-only waveform frame index.
         epd_lcd_frame_done_cb((frame_done_func_t)handle_lcd_frame_done, ctx);
+        epdiy_diagnostic_detail(EPD_DIAG_FRAME_PREPARE, k);
         prepare_context_for_next_frame(ctx);
 
         // start both feeder tasks
         xTaskNotifyGive(ctx->feed_tasks[!xPortGetCoreID()]);
         xTaskNotifyGive(ctx->feed_tasks[xPortGetCoreID()]);
+        epdiy_diagnostic_detail(EPD_DIAG_FEEDER_START, k);
         if (k == 0) epdiy_diagnostic_stage(11);  // feeder tasks notified
 
         // transmission is started in renderer threads, now wait util it's done
+        epdiy_diagnostic_detail(EPD_DIAG_FRAME_WAIT_ENTER, k);
         if (k == 0) epdiy_diagnostic_stage(12);  // waiting for DMA frame_done
         xSemaphoreTake(ctx->frame_done, portMAX_DELAY);
+        epdiy_diagnostic_detail(EPD_DIAG_FRAME_DONE, k);
         epdiy_diagnostic_progress(2, k + 1);  // RAM-only DMA frame count.
         if (k == 0) epdiy_diagnostic_stage(13);  // DMA frame_done received
 
@@ -99,10 +105,12 @@ void lcd_do_update(RenderContext_t *ctx) {
         if (k == 0) epdiy_diagnostic_stage(16);  // first-frame waits complete
 
         ctx->current_frame++;
+        epdiy_diagnostic_detail(EPD_DIAG_PHASE_DONE, k);
 
         // make the watchdog happy.
         vTaskDelay(0);
     }
+    epdiy_diagnostic_detail(EPD_DIAG_WAVEFORM_DONE, ctx->cycle_frames);
     epdiy_diagnostic_stage(17);  // all waveform frames complete
 
     epd_lcd_line_source_cb(NULL, NULL);
@@ -169,6 +177,7 @@ void IRAM_ATTR lcd_calculate_frame(RenderContext_t *ctx, int thread_id) {
         // queue is sufficiently filled to fill both bounce buffers, frame
         // can begin
         if (l - min_y == trigger_line) {
+            epdiy_diagnostic_detail(EPD_DIAG_FRAME_READY, ctx->current_frame);
             epd_lcd_line_source_cb((line_cb_func_t)&retrieve_line_isr, ctx);
             epd_lcd_start_frame();
         }

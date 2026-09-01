@@ -543,3 +543,59 @@ void epd_set_lcd_pixel_clock_MHz(int frequency) {
     ESP_LOGW("epdiy", "called set_lcd_pixel_clock_MHz, but LCD driver is not used!");
 #endif
 }
+
+bool epd_get_lcd_clock_diagnostics(EpdLcdClockDiagnostics* diagnostics) {
+    if (diagnostics == NULL) {
+        return false;
+    }
+#ifdef RENDER_METHOD_LCD
+    uint32_t epd_lcd_descriptor_pixel_clock_hz(void);
+    uint32_t epd_lcd_configured_pixel_clock_hz(void);
+    uint32_t epd_lcd_effective_pixel_clock_hz(void);
+    uint32_t epd_lcd_cache_line_size_bytes(void);
+    uint32_t epd_lcd_dma_buffer_size_bytes(void);
+    uint32_t epd_lcd_dma_buffer_count(void);
+    uint32_t epd_lcd_dma_alignment_bytes(void);
+    uint32_t epd_lcd_psram_transfer_alignment_bytes(void);
+    bool epd_lcd_initial_reduction_triggered(void);
+
+    diagnostics->descriptor_pixel_clock_hz = epd_lcd_descriptor_pixel_clock_hz();
+    diagnostics->configured_pixel_clock_hz = epd_lcd_configured_pixel_clock_hz();
+    diagnostics->effective_pixel_clock_hz = epd_lcd_effective_pixel_clock_hz();
+    diagnostics->cache_line_size_bytes = epd_lcd_cache_line_size_bytes();
+    diagnostics->dma_buffer_size_bytes = epd_lcd_dma_buffer_size_bytes();
+    diagnostics->dma_buffer_count = epd_lcd_dma_buffer_count();
+    diagnostics->dma_alignment_bytes = epd_lcd_dma_alignment_bytes();
+    diagnostics->psram_transfer_alignment_bytes = epd_lcd_psram_transfer_alignment_bytes();
+    diagnostics->initial_reduction_triggered = epd_lcd_initial_reduction_triggered();
+    return true;
+#else
+    memset(diagnostics, 0, sizeof(*diagnostics));
+    return false;
+#endif
+}
+
+void epd_reset_runtime_diagnostics(void) {
+#ifdef RENDER_METHOD_LCD
+    void epd_lcd_reset_runtime_diagnostics(void);
+    epd_renderer_reset_runtime_diagnostics();
+    epd_lcd_reset_runtime_diagnostics();
+#endif
+}
+
+bool epd_get_runtime_diagnostics(EpdRuntimeDiagnostics* diagnostics) {
+    if (diagnostics == NULL) return false;
+    memset(diagnostics, 0, sizeof(*diagnostics));
+#ifdef RENDER_METHOD_LCD
+    void epd_lcd_get_runtime_diagnostics(uint32_t*, uint32_t*, uint32_t*, bool*);
+    epd_renderer_get_runtime_diagnostics(diagnostics);
+    epd_lcd_get_runtime_diagnostics(
+        &diagnostics->lcd_frame_start_count,
+        &diagnostics->dma_eof_callback_count,
+        &diagnostics->vsync_count,
+        &diagnostics->lcd_busy);
+    return true;
+#else
+    return false;
+#endif
+}

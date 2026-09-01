@@ -565,6 +565,57 @@ void epd_draw_rotated_transparent_image(EpdRect image_area, const uint8_t *image
  */
 void epd_set_lcd_pixel_clock_MHz(int frequency);
 
+/** Read-only diagnostics for the ESP32-S3 LCD pixel-clock path. */
+typedef struct {
+  uint32_t descriptor_pixel_clock_hz;
+  uint32_t configured_pixel_clock_hz;
+  uint32_t effective_pixel_clock_hz;
+  uint32_t cache_line_size_bytes;
+  uint32_t dma_buffer_size_bytes;
+  uint32_t dma_buffer_count;
+  uint32_t dma_alignment_bytes;
+  uint32_t psram_transfer_alignment_bytes;
+  bool initial_reduction_triggered;
+} EpdLcdClockDiagnostics;
+
+/**
+ * Return the clock and DMA values actually held by the LCD driver.
+ * This function is diagnostic-only and does not change driver behavior.
+ */
+bool epd_get_lcd_clock_diagnostics(EpdLcdClockDiagnostics* diagnostics);
+
+typedef enum {
+  EPD_DIAG_WAVEFORM_ENTER = 100,
+  EPD_DIAG_PHASE_BEGIN = 101,
+  EPD_DIAG_FRAME_PREPARE = 102,
+  EPD_DIAG_FRAME_READY = 103,
+  EPD_DIAG_FEEDER_START = 104,
+  EPD_DIAG_DMA_START = 105,
+  EPD_DIAG_LCD_START = 106,
+  EPD_DIAG_FRAME_WAIT_ENTER = 107,
+  EPD_DIAG_FRAME_DONE = 108,
+  EPD_DIAG_PHASE_DONE = 109,
+  EPD_DIAG_WAVEFORM_DONE = 110,
+} EpdDiagnosticMajorStage;
+
+typedef struct {
+  uint32_t current_frame;
+  uint32_t cycle_frames;
+  uint32_t lines_prepared;
+  uint32_t lines_consumed;
+  uint32_t waveform_range;
+  uint32_t waveform_index;
+  uint32_t mode;
+  uint32_t render_error;
+  uint32_t lcd_frame_start_count;
+  uint32_t dma_eof_callback_count;
+  uint32_t vsync_count;
+  bool lcd_busy;
+} EpdRuntimeDiagnostics;
+
+void epd_reset_runtime_diagnostics(void);
+bool epd_get_runtime_diagnostics(EpdRuntimeDiagnostics* diagnostics);
+
 #ifdef __cplusplus
 }
 #endif

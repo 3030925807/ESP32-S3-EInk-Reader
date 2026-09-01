@@ -65,3 +65,19 @@ void epd_lcd_start_frame();
  * Set the LCD pixel clock frequency in MHz.
  */
 void epd_lcd_set_pixel_clock_MHz(int frequency);
+
+// Read-only diagnostic accessors. These do not reconfigure the LCD driver.
+uint32_t epd_lcd_descriptor_pixel_clock_hz(void);
+uint32_t epd_lcd_configured_pixel_clock_hz(void);
+uint32_t epd_lcd_effective_pixel_clock_hz(void);
+uint32_t epd_lcd_cache_line_size_bytes(void);
+uint32_t epd_lcd_dma_buffer_size_bytes(void);
+uint32_t epd_lcd_dma_buffer_count(void);
+uint32_t epd_lcd_dma_alignment_bytes(void);
+uint32_t epd_lcd_psram_transfer_alignment_bytes(void);
+bool epd_lcd_initial_reduction_triggered(void);
+void epd_lcd_reset_runtime_diagnostics(void);
+void epd_lcd_get_runtime_diagnostics(uint32_t* frame_start_count,
+                                     uint32_t* dma_eof_callback_count,
+                                     uint32_t* vsync_count,
+                                     bool* lcd_busy);

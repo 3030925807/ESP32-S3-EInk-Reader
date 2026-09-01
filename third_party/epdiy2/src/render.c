@@ -33,6 +33,25 @@ const int clear_cycle_time = 12;
     } while (0)
 
 static RenderContext_t render_context;
+extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
+
+void epd_renderer_reset_runtime_diagnostics(void) {
+    render_context.lines_prepared = 0;
+    render_context.lines_consumed = 0;
+    render_context.current_frame = 0;
+}
+
+void epd_renderer_get_runtime_diagnostics(EpdRuntimeDiagnostics* diagnostics) {
+    if (diagnostics == NULL) return;
+    diagnostics->current_frame = render_context.current_frame;
+    diagnostics->cycle_frames = render_context.cycle_frames;
+    diagnostics->lines_prepared = atomic_load(&render_context.lines_prepared);
+    diagnostics->lines_consumed = render_context.lines_consumed;
+    diagnostics->waveform_range = render_context.waveform_range;
+    diagnostics->waveform_index = render_context.waveform_index;
+    diagnostics->mode = render_context.mode;
+    diagnostics->render_error = render_context.error;
+}
 
 void epd_push_pixels(EpdRect area, short time, int color) {
     render_context.area = area;
@@ -143,6 +162,10 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     }
 
     ESP_LOGI("epdiy", "starting update, phases: %d", frame_count);
+    epdiy_diagnostic_detail(
+        EPD_DIAG_WAVEFORM_ENTER,
+        ((uint32_t)waveform_index << 16) |
+            ((uint32_t)waveform_range << 8) | frame_count);
 
 #ifdef RENDER_METHOD_I2S
     i2s_do_update(&render_context);
@@ -386,4 +409,3 @@ EpdRect epd_difference_image_cropped(const uint8_t *to, const uint8_t *from,
         *previously_black = (from_or == 0x00);
     return result;
 }
-

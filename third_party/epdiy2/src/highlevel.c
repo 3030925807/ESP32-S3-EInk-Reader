@@ -18,6 +18,10 @@ __attribute__((weak)) void epdiy_diagnostic_progress(uint32_t kind, uint32_t val
   (void) kind;
   (void) value;
 }
+__attribute__((weak)) void epdiy_diagnostic_detail(uint32_t stage, uint32_t value) {
+  (void) stage;
+  (void) value;
+}
 #include <esp_log.h>
 #include <esp_timer.h>
 

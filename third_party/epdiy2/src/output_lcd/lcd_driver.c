@@ -109,6 +109,16 @@ static s3_lcd_t lcd;
 /// The number of bytes in a horizontal display register line.
 static int line_bytes = 0;
 static int vertical_lines = 0;
+static uint32_t descriptor_pixel_clock_hz = 0;
+static uint32_t configured_pixel_clock_hz = 0;
+static uint32_t effective_pixel_clock_hz = 0;
+static bool initial_clock_reduction_triggered = false;
+static volatile uint32_t runtime_frame_start_count = 0;
+static volatile uint32_t runtime_dma_eof_callback_count = 0;
+static volatile uint32_t runtime_vsync_count = 0;
+static volatile bool runtime_lcd_busy = false;
+
+extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
 
 void IRAM_ATTR epd_lcd_line_source_cb(line_cb_func_t line_source, void* payload) {
     lcd.line_source_cb = line_source;
@@ -146,6 +156,8 @@ static void start_ckv_cycles(int cycles) {
 }
 
 void IRAM_ATTR epd_lcd_start_frame() {
+    runtime_frame_start_count += 1;
+    runtime_lcd_busy = true;
     int initial_lines = min(LINE_BATCH, vertical_lines);
 
     int dummy_bytes = lcd.bb_size / BOUNCE_BUF_LINES - line_bytes;
@@ -177,6 +189,7 @@ void IRAM_ATTR epd_lcd_start_frame() {
     fill_bounce_buffer(lcd.bounce_buffer[1]);
 
     // the start of DMA should be prior to the start of LCD engine
+    epdiy_diagnostic_detail(EPD_DIAG_DMA_START, runtime_frame_start_count);
     gdma_start(lcd.dma_chan, (intptr_t)&lcd.dma_nodes[0]);
     // delay 1us is sufficient for DMA to pass data to LCD FIFO
     // in fact, this is only needed when LCD pixel clock is set too high
@@ -190,6 +203,7 @@ void IRAM_ATTR epd_lcd_start_frame() {
     // time, seemingly start or towards end of line.
     esp_rom_delay_us(lcd.line_length_us - lcd.config.ckv_high_time / 10 - 1);
     lcd_ll_start(lcd.hal.dev);
+    epdiy_diagnostic_detail(EPD_DIAG_LCD_START, runtime_frame_start_count);
 }
 
 /**
@@ -244,6 +258,7 @@ IRAM_ATTR static void lcd_isr_vsync(void *args)
     lcd_ll_clear_interrupt_status(lcd.hal.dev, intr_status);
 
     if (intr_status & LCD_LL_EVENT_VSYNC_END) {
+        runtime_vsync_count += 1;
         int batches_needed = vertical_lines / LINE_BATCH ;
         if (lcd.batches >= batches_needed) {
             lcd_ll_stop(lcd.hal.dev);
@@ -251,6 +266,7 @@ IRAM_ATTR static void lcd_isr_vsync(void *args)
             if (lcd.frame_done_cb != NULL) {
                 (*lcd.frame_done_cb)(lcd.frame_cb_payload);
             }
+            runtime_lcd_busy = false;
             //gpio_set_level(S3_LCD_PIN_NUM_MODE, 0);
 
         } else {
@@ -282,6 +298,7 @@ IRAM_ATTR static void lcd_isr_vsync(void *args)
 // ISR handling bounce buffer refill
 static IRAM_ATTR bool lcd_rgb_panel_eof_handler(gdma_channel_handle_t dma_chan, gdma_event_data_t *event_data, void *user_data)
 {
+    runtime_dma_eof_callback_count += 1;
     dma_descriptor_t *desc = (dma_descriptor_t *)event_data->tx_eof_desc_addr;
     // Figure out which bounce buffer to write to.
     // Note: what we receive is the *last* descriptor of this bounce buffer.
@@ -388,12 +405,15 @@ static esp_err_t s3_lcd_configure_gpio()
 void IRAM_ATTR epd_lcd_init(const LcdEpdConfig_t* config, int display_width, int display_height) {
 
     memcpy(&lcd.config, config, sizeof(LcdEpdConfig_t));
+    descriptor_pixel_clock_hz = config->pixel_clock;
+    initial_clock_reduction_triggered = false;
 
     if (CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE < 64) {
-        ESP_LOGE("epdiy", "cache line size is set to %d (< 64B)! This will degrade performance, please update this option in menuconfig.");
+        ESP_LOGE("epdiy", "cache line size is set to %d (< 64B)! This will degrade performance, please update this option in menuconfig.", CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE);
         ESP_LOGE("epdiy", "If you are on arduino, you can't set this option yourself, you'll need to use a lower speed.");
         ESP_LOGE("epdiy", "Reducing the pixel clock from %d to %d for now!", config->pixel_clock / 1000 / 1000, config->pixel_clock / 1000 / 1000 / 2);
         lcd.config.pixel_clock = lcd.config.pixel_clock / 2;
+        initial_clock_reduction_triggered = true;
 
 
         // fixme: this would be nice, but doesn't work :(
@@ -532,10 +552,12 @@ err:
 
 void epd_lcd_set_pixel_clock_MHz(int frequency) {
     lcd.config.pixel_clock = frequency * 1000 * 1000;
+    configured_pixel_clock_hz = lcd.config.pixel_clock;
 
     // set pclk
     int flags = 0;
     uint32_t freq = lcd_hal_cal_pclk_freq(&lcd.hal, 240000000, lcd.config.pixel_clock, flags);
+    effective_pixel_clock_hz = freq;
     ESP_LOGI(TAG, "pclk freq: %d Hz", freq);
     lcd.line_length_us = (lcd.lcd_res_h + lcd.config.le_high_time + lcd.config.line_front_porch - 1) * 1000000 / lcd.config.pixel_clock + 1;
     lcd.line_cycles = lcd.line_length_us * lcd.config.pixel_clock / 1000000;
@@ -544,11 +566,84 @@ void epd_lcd_set_pixel_clock_MHz(int frequency) {
     ckv_rmt_build_signal();
 }
 
+uint32_t epd_lcd_descriptor_pixel_clock_hz(void) {
+    return descriptor_pixel_clock_hz;
+}
+
+uint32_t epd_lcd_configured_pixel_clock_hz(void) {
+    return configured_pixel_clock_hz;
+}
+
+uint32_t epd_lcd_effective_pixel_clock_hz(void) {
+    return effective_pixel_clock_hz;
+}
+
+uint32_t epd_lcd_cache_line_size_bytes(void) {
+    return CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE;
+}
+
+uint32_t epd_lcd_dma_buffer_size_bytes(void) {
+    return lcd.bb_size;
+}
+
+uint32_t epd_lcd_dma_buffer_count(void) {
+    return 2;
+}
+
+uint32_t epd_lcd_dma_alignment_bytes(void) {
+    return 4;
+}
+
+uint32_t epd_lcd_psram_transfer_alignment_bytes(void) {
+    return 64;
+}
+
+bool epd_lcd_initial_reduction_triggered(void) {
+    return initial_clock_reduction_triggered;
+}
+
+void epd_lcd_reset_runtime_diagnostics(void) {
+    runtime_frame_start_count = 0;
+    runtime_dma_eof_callback_count = 0;
+    runtime_vsync_count = 0;
+    runtime_lcd_busy = false;
+}
+
+void epd_lcd_get_runtime_diagnostics(uint32_t* frame_start_count,
+                                     uint32_t* dma_eof_callback_count,
+                                     uint32_t* vsync_count,
+                                     bool* lcd_busy) {
+    if (frame_start_count != NULL) *frame_start_count = runtime_frame_start_count;
+    if (dma_eof_callback_count != NULL) *dma_eof_callback_count = runtime_dma_eof_callback_count;
+    if (vsync_count != NULL) *vsync_count = runtime_vsync_count;
+    if (lcd_busy != NULL) *lcd_busy = runtime_lcd_busy;
+}
+
 #else
 
 /// Dummy implementation to link on the old ESP32
 void epd_lcd_init(const LcdEpdConfig_t* config, int display_width, int display_height) {
     assert(false);
+}
+
+uint32_t epd_lcd_descriptor_pixel_clock_hz(void) { return 0; }
+uint32_t epd_lcd_configured_pixel_clock_hz(void) { return 0; }
+uint32_t epd_lcd_effective_pixel_clock_hz(void) { return 0; }
+uint32_t epd_lcd_cache_line_size_bytes(void) { return 0; }
+uint32_t epd_lcd_dma_buffer_size_bytes(void) { return 0; }
+uint32_t epd_lcd_dma_buffer_count(void) { return 0; }
+uint32_t epd_lcd_dma_alignment_bytes(void) { return 0; }
+uint32_t epd_lcd_psram_transfer_alignment_bytes(void) { return 0; }
+bool epd_lcd_initial_reduction_triggered(void) { return false; }
+void epd_lcd_reset_runtime_diagnostics(void) { }
+void epd_lcd_get_runtime_diagnostics(uint32_t* frame_start_count,
+                                     uint32_t* dma_eof_callback_count,
+                                     uint32_t* vsync_count,
+                                     bool* lcd_busy) {
+    if (frame_start_count != NULL) *frame_start_count = 0;
+    if (dma_eof_callback_count != NULL) *dma_eof_callback_count = 0;
+    if (vsync_count != NULL) *vsync_count = 0;
+    if (lcd_busy != NULL) *lcd_busy = false;
 }
 
 #endif // S3 Target
