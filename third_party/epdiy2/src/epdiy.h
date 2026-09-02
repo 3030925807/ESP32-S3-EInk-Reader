@@ -250,6 +250,47 @@ void epd_deinit();
 /** Enable display power supply. */
 void epd_poweron();
 
+typedef enum {
+  EPD_POWERON_STEP_IDLE = 0,
+  EPD_POWERON_STEP_ENTER = 1,
+  EPD_POWERON_STEP_WAKEUP_STAGED = 2,
+  EPD_POWERON_STEP_PWRUP_STAGED = 3,
+  EPD_POWERON_STEP_VCOM_STAGED = 4,
+  EPD_POWERON_STEP_SETTLE_WAIT_ENTER = 5,
+  EPD_POWERON_STEP_SETTLE_DONE = 6,
+  EPD_POWERON_STEP_PCA_PWRGOOD_BYPASSED = 7,
+  EPD_POWERON_STEP_TPS_ENABLE_BYPASSED = 8,
+  EPD_POWERON_STEP_STH_STAGED = 9,
+  EPD_POWERON_STEP_TPS_PG_WAIT_ENTER = 10,
+  EPD_POWERON_STEP_TPS_PG_UNVERIFIABLE = 11,
+  EPD_POWERON_STEP_TPS_PG_TIMEOUT = 12,
+  EPD_POWERON_STEP_DONE = 13,
+} EpdPowerOnDiagnosticStep;
+
+typedef enum {
+  EPD_POWERON_RESULT_NONE = 0,
+  EPD_POWERON_RESULT_RUNNING = 1,
+  EPD_POWERON_RESULT_SUCCESS = 2,
+  EPD_POWERON_RESULT_PG_TIMEOUT = 3,
+  EPD_POWERON_RESULT_PG_UNVERIFIABLE = 4,
+  EPD_POWERON_RESULT_JOURNAL_ERROR = 5,
+} EpdPowerOnDiagnosticResult;
+
+typedef struct {
+  uint32_t step;
+  uint32_t result;
+  uint32_t step_value;
+  uint32_t pg_iterations;
+} EpdPowerOnDiagnostics;
+
+void epd_reset_poweron_diagnostics(void);
+bool epd_get_poweron_diagnostics(EpdPowerOnDiagnostics* diagnostics);
+bool epd_poweron_diagnostic_record(
+    EpdPowerOnDiagnosticStep step,
+    uint32_t value,
+    EpdPowerOnDiagnosticResult result
+);
+
 /** Disable display power supply. */
 void epd_poweroff();
 

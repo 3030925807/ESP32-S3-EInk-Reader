@@ -18,6 +18,21 @@ typedef struct {
 
 static const EpdDisplay_t* display = NULL;
 
+#ifdef EPDY_POWERON_DIAGNOSTICS
+static EpdPowerOnDiagnostics poweron_diagnostics;
+
+__attribute__((weak)) bool epdiy_poweron_diagnostic_persist(
+    uint32_t step,
+    uint32_t value,
+    uint32_t result
+) {
+  (void)step;
+  (void)value;
+  (void)result;
+  return true;
+}
+#endif
+
 // Display rotation. Can be updated using epd_set_rotation(enum EpdRotation)
 static enum EpdRotation display_rotation = EPD_ROT_LANDSCAPE;
 
@@ -479,6 +494,49 @@ void epd_draw_rotated_image(EpdRect image_area, const uint8_t *image_buffer, uin
 
 void epd_poweron() {
   epd_current_board()->poweron(epd_ctrl_state());
+}
+
+void epd_reset_poweron_diagnostics(void) {
+#ifdef EPDY_POWERON_DIAGNOSTICS
+  memset(&poweron_diagnostics, 0, sizeof(poweron_diagnostics));
+#endif
+}
+
+bool epd_get_poweron_diagnostics(EpdPowerOnDiagnostics* diagnostics) {
+  if (diagnostics == NULL) return false;
+#ifdef EPDY_POWERON_DIAGNOSTICS
+  *diagnostics = poweron_diagnostics;
+  return true;
+#else
+  memset(diagnostics, 0, sizeof(*diagnostics));
+  return false;
+#endif
+}
+
+bool epd_poweron_diagnostic_record(
+    EpdPowerOnDiagnosticStep step,
+    uint32_t value,
+    EpdPowerOnDiagnosticResult result
+) {
+#ifdef EPDY_POWERON_DIAGNOSTICS
+  poweron_diagnostics.step = step;
+  poweron_diagnostics.step_value = value;
+  poweron_diagnostics.result = result;
+  if (step == EPD_POWERON_STEP_TPS_PG_WAIT_ENTER ||
+      step == EPD_POWERON_STEP_TPS_PG_TIMEOUT ||
+      step == EPD_POWERON_STEP_TPS_PG_UNVERIFIABLE) {
+    poweron_diagnostics.pg_iterations = value >> 8;
+  }
+  if (!epdiy_poweron_diagnostic_persist(step, value, result)) {
+    poweron_diagnostics.result = EPD_POWERON_RESULT_JOURNAL_ERROR;
+    return false;
+  }
+#else
+  (void)step;
+  (void)value;
+  (void)result;
+#endif
+  return true;
 }
 
 void epd_poweroff() {

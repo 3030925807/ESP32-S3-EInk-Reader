@@ -185,6 +185,15 @@ static void epd_board_set_ctrl(epd_ctrl_state_t *state, const epd_ctrl_state_t *
 }
 
 static void epd_board_poweron(epd_ctrl_state_t *state) {
+#ifdef EPDY_POWERON_DIAGNOSTICS
+#define POWERON_RECORD(step_, value_, result_) \
+  do { \
+    if (!epd_poweron_diagnostic_record((step_), (value_), (result_))) return; \
+  } while (0)
+  POWERON_RECORD(EPD_POWERON_STEP_ENTER, 0, EPD_POWERON_RESULT_RUNNING);
+#else
+#define POWERON_RECORD(step_, value_, result_) do { } while (0)
+#endif
   epd_ctrl_state_t mask = {
     .ep_output_enable = true,
     .ep_mode = true,
@@ -195,20 +204,27 @@ static void epd_board_poweron(epd_ctrl_state_t *state) {
   state->ep_output_enable = true;
   config_reg.wakeup = true;
   epd_board_set_ctrl(state, &mask);
+  POWERON_RECORD(EPD_POWERON_STEP_WAKEUP_STAGED, 0, EPD_POWERON_RESULT_RUNNING);
   config_reg.pwrup = true;
   epd_board_set_ctrl(state, &mask);
+  POWERON_RECORD(EPD_POWERON_STEP_PWRUP_STAGED, 0, EPD_POWERON_RESULT_RUNNING);
   config_reg.vcom_ctrl = true;
   epd_board_set_ctrl(state, &mask);
+  POWERON_RECORD(EPD_POWERON_STEP_VCOM_STAGED, 0, EPD_POWERON_RESULT_RUNNING);
 
   // give the IC time to powerup and set lines
+  POWERON_RECORD(EPD_POWERON_STEP_SETTLE_WAIT_ENTER, 1, EPD_POWERON_RESULT_RUNNING);
   vTaskDelay(1);
+  POWERON_RECORD(EPD_POWERON_STEP_SETTLE_DONE, 0, EPD_POWERON_RESULT_RUNNING);
 /*
   while (!(pca9555_read_input(config_reg.port, 1) & CFG_PIN_PWRGOOD)) {
   }
 */
+  POWERON_RECORD(EPD_POWERON_STEP_PCA_PWRGOOD_BYPASSED, 0, EPD_POWERON_RESULT_RUNNING);
   printf("PG is up\n");
 
  // ESP_ERROR_CHECK(tps_write_register(config_reg.port, TPS_REG_ENABLE, 0x3F));
+  POWERON_RECORD(EPD_POWERON_STEP_TPS_ENABLE_BYPASSED, 0, EPD_POWERON_RESULT_RUNNING);
 
   //tps_set_vcom(config_reg.port, vcom);
 
@@ -217,16 +233,40 @@ static void epd_board_poweron(epd_ctrl_state_t *state) {
     .ep_sth = true,
   };
   epd_board_set_ctrl(state, &mask);
+  POWERON_RECORD(EPD_POWERON_STEP_STH_STAGED, 0, EPD_POWERON_RESULT_RUNNING);
 
   int tries = 0;
-  while (!((tps_read_register(config_reg.port, TPS_REG_PG) & 0xFA) == 0xFA)) {
+  POWERON_RECORD(EPD_POWERON_STEP_TPS_PG_WAIT_ENTER, 0, EPD_POWERON_RESULT_RUNNING);
+  uint8_t pg = tps_read_register(config_reg.port, TPS_REG_PG);
+  while (!((pg & 0xFA) == 0xFA)) {
     if (tries >= 500) {
     //  ESP_LOGE("epdiy", "Power enable failed! PG status: %X", tps_read_register(config_reg.port, TPS_REG_PG));
+#ifdef EPDY_POWERON_DIAGNOSTICS
+      POWERON_RECORD(
+          EPD_POWERON_STEP_TPS_PG_TIMEOUT,
+          ((uint32_t)tries << 8) | pg,
+          EPD_POWERON_RESULT_PG_TIMEOUT
+      );
+#endif
       return;
     }
     tries++;
     vTaskDelay(1);
+    pg = tps_read_register(config_reg.port, TPS_REG_PG);
   }
+#ifdef EPDY_POWERON_DIAGNOSTICS
+  // The seller TPS read helper has both i2c_master_cmd_begin() calls commented
+  // out, so this byte cannot be accepted as a real power-good observation.
+  POWERON_RECORD(
+      EPD_POWERON_STEP_TPS_PG_UNVERIFIABLE,
+      ((uint32_t)tries << 8) | pg,
+      EPD_POWERON_RESULT_PG_UNVERIFIABLE
+  );
+  return;
+#else
+  POWERON_RECORD(EPD_POWERON_STEP_DONE, 0, EPD_POWERON_RESULT_SUCCESS);
+#endif
+#undef POWERON_RECORD
 }
 
 static void epd_board_poweroff(epd_ctrl_state_t *state) {
@@ -269,4 +309,3 @@ const EpdBoardDefinition epd_board_v7 = {
   .gpio_read = NULL,
   .gpio_write = NULL,
 };
-
