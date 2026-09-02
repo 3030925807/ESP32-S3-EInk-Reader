@@ -23,6 +23,7 @@
 
 esp_err_t tps_write_register(i2c_port_t port, int reg, uint8_t value);
 uint8_t tps_read_register(i2c_port_t i2c_num, int reg);
+esp_err_t tps_get_last_read_result(void);
 
 /**
  * Sets the VCOM voltage in positive milivolts: 1600 -> -1.6V

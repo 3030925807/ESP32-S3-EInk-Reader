@@ -238,6 +238,7 @@ static void epd_board_poweron(epd_ctrl_state_t *state) {
   int tries = 0;
   POWERON_RECORD(EPD_POWERON_STEP_TPS_PG_WAIT_ENTER, 0, EPD_POWERON_RESULT_RUNNING);
   uint8_t pg = tps_read_register(config_reg.port, TPS_REG_PG);
+  epd_poweron_diagnostic_pg_sample(pg, 0, tps_get_last_read_result());
   while (!((pg & 0xFA) == 0xFA)) {
     if (tries >= 500) {
     //  ESP_LOGE("epdiy", "Power enable failed! PG status: %X", tps_read_register(config_reg.port, TPS_REG_PG));
@@ -253,8 +254,15 @@ static void epd_board_poweron(epd_ctrl_state_t *state) {
     tries++;
     vTaskDelay(1);
     pg = tps_read_register(config_reg.port, TPS_REG_PG);
+    epd_poweron_diagnostic_pg_sample(pg, tries, tps_get_last_read_result());
   }
-#ifdef EPDY_POWERON_DIAGNOSTICS
+#if defined(EPDY_POWERON_DIAGNOSTICS) && defined(EPDY_TPS_READ_TRANSACTIONS)
+  POWERON_RECORD(
+      EPD_POWERON_STEP_DONE,
+      ((uint32_t)tries << 8) | pg,
+      EPD_POWERON_RESULT_SUCCESS
+  );
+#elif defined(EPDY_POWERON_DIAGNOSTICS)
   // The seller TPS read helper has both i2c_master_cmd_begin() calls commented
   // out, so this byte cannot be accepted as a real power-good observation.
   POWERON_RECORD(

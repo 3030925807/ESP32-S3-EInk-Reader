@@ -499,6 +499,8 @@ void epd_poweron() {
 void epd_reset_poweron_diagnostics(void) {
 #ifdef EPDY_POWERON_DIAGNOSTICS
   memset(&poweron_diagnostics, 0, sizeof(poweron_diagnostics));
+  poweron_diagnostics.pg_first_good_iteration = UINT32_MAX;
+  poweron_diagnostics.tps_last_read_result = ESP_ERR_NOT_SUPPORTED;
 #endif
 }
 
@@ -537,6 +539,31 @@ bool epd_poweron_diagnostic_record(
   (void)result;
 #endif
   return true;
+}
+
+void epd_poweron_diagnostic_pg_sample(
+    uint8_t raw,
+    uint32_t iteration,
+    int32_t read_result
+) {
+#ifdef EPDY_POWERON_DIAGNOSTICS
+  if (iteration == 0) {
+    poweron_diagnostics.pg_first_raw = raw;
+  } else if (raw != poweron_diagnostics.pg_first_raw) {
+    poweron_diagnostics.pg_changed = 1;
+  }
+  poweron_diagnostics.pg_last_raw = raw;
+  poweron_diagnostics.pg_iterations = iteration;
+  poweron_diagnostics.tps_last_read_result = read_result;
+  if ((raw & 0xFA) == 0xFA &&
+      poweron_diagnostics.pg_first_good_iteration == UINT32_MAX) {
+    poweron_diagnostics.pg_first_good_iteration = iteration;
+  }
+#else
+  (void)raw;
+  (void)iteration;
+  (void)read_result;
+#endif
 }
 
 void epd_poweroff() {

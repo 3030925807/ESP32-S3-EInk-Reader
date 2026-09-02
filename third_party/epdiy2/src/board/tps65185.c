@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 static const int EPDIY_TPS_ADDR = 0x68;
+static esp_err_t last_read_result = ESP_ERR_NOT_SUPPORTED;
 
 static uint8_t i2c_master_read_slave(i2c_port_t i2c_num, int reg)
 {
@@ -18,7 +19,13 @@ static uint8_t i2c_master_read_slave(i2c_port_t i2c_num, int reg)
 	i2c_master_write_byte(cmd, reg, true);
 	i2c_master_stop(cmd);
 
-   // ESP_ERROR_CHECK(i2c_master_cmd_begin(i2c_num, cmd, 1000 / portTICK_PERIOD_MS));
+#ifdef EPDY_TPS_READ_TRANSACTIONS
+    last_read_result = i2c_master_cmd_begin(i2c_num, cmd, 1000 / portTICK_PERIOD_MS);
+    if (last_read_result != ESP_OK) {
+        i2c_cmd_link_delete(cmd);
+        return 0;
+    }
+#endif
 	i2c_cmd_link_delete(cmd);
 
 	cmd = i2c_cmd_link_create();
@@ -32,10 +39,14 @@ static uint8_t i2c_master_read_slave(i2c_port_t i2c_num, int reg)
     i2c_master_read_byte(cmd, r_data, I2C_MASTER_NACK);
     i2c_master_stop(cmd);
 
-	//ESP_ERROR_CHECK(i2c_master_cmd_begin(i2c_num, cmd, 1000 / portTICK_PERIOD_MS));
+#ifdef EPDY_TPS_READ_TRANSACTIONS
+    last_read_result = i2c_master_cmd_begin(i2c_num, cmd, 1000 / portTICK_PERIOD_MS);
+#endif
     i2c_cmd_link_delete(cmd);
 
-
+#ifdef EPDY_TPS_READ_TRANSACTIONS
+    if (last_read_result != ESP_OK) return 0;
+#endif
     return r_data[0];
 }
 
@@ -66,6 +77,10 @@ esp_err_t tps_write_register(i2c_port_t port, int reg, uint8_t value) {
 
 uint8_t tps_read_register(i2c_port_t i2c_num, int reg) {
     return i2c_master_read_slave(i2c_num, reg);
+}
+
+esp_err_t tps_get_last_read_result(void) {
+    return last_read_result;
 }
 
 void tps_set_vcom(i2c_port_t i2c_num, unsigned vcom_mV) {

@@ -281,6 +281,11 @@ typedef struct {
   uint32_t result;
   uint32_t step_value;
   uint32_t pg_iterations;
+  uint32_t pg_first_raw;
+  uint32_t pg_last_raw;
+  uint32_t pg_first_good_iteration;
+  uint32_t pg_changed;
+  int32_t tps_last_read_result;
 } EpdPowerOnDiagnostics;
 
 void epd_reset_poweron_diagnostics(void);
@@ -289,6 +294,11 @@ bool epd_poweron_diagnostic_record(
     EpdPowerOnDiagnosticStep step,
     uint32_t value,
     EpdPowerOnDiagnosticResult result
+);
+void epd_poweron_diagnostic_pg_sample(
+    uint8_t raw,
+    uint32_t iteration,
+    int32_t read_result
 );
 
 /** Disable display power supply. */
