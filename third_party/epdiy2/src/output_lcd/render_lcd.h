@@ -17,3 +17,6 @@ void lcd_do_update(RenderContext_t *ctx);
  * In LCD mode, both threads do the same thing.
  */
 void lcd_calculate_frame(RenderContext_t *ctx, int thread_id);
+
+void epd_line_queue_diagnostics_configure(uint32_t queue_depth, uint32_t prefill_target);
+void epd_line_queue_diagnostics_gdma_eof(void);

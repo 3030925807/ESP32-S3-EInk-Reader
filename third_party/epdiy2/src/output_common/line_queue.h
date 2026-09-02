@@ -30,3 +30,6 @@ int lq_read(LineQueue_t* queue, uint8_t* dst);
 /// Reset the queue into an empty state.
 /// This operation is *not* atomic!
 void lq_reset(LineQueue_t* queue);
+
+/// Number of committed elements currently available to the consumer.
+int lq_level(LineQueue_t* queue);

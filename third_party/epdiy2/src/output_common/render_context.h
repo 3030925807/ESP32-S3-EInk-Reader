@@ -10,6 +10,10 @@
 
 #define NUM_RENDER_THREADS 2
 
+#ifndef LINE_QUEUE_PREFILL_TARGET
+#define LINE_QUEUE_PREFILL_TARGET 0
+#endif
+
 typedef struct {
     EpdRect area;
     EpdRect crop_to;
@@ -33,6 +37,10 @@ typedef struct {
 
     TaskHandle_t feed_tasks[NUM_RENDER_THREADS];
     SemaphoreHandle_t feed_done_smphr[NUM_RENDER_THREADS];
+#if LINE_QUEUE_PREFILL_TARGET > 0
+    SemaphoreHandle_t prefill_ready_smphr[NUM_RENDER_THREADS];
+    SemaphoreHandle_t prefill_release_smphr[NUM_RENDER_THREADS];
+#endif
     SemaphoreHandle_t frame_done;
     /// Line buffers for feed tasks
     uint8_t* feed_line_buffers[NUM_RENDER_THREADS];

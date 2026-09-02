@@ -159,6 +159,9 @@ enum EpdDrawError {
   ///
   /// Reduce the display clock speed.
   EPD_DRAW_EMPTY_LINE_QUEUE = 0x400,
+
+  /// The configured feeder queues did not reach the required start watermark.
+  EPD_DRAW_LINE_QUEUE_PREFILL_TIMEOUT = 0x800,
 };
 
 /// The default draw mode (non-flashy refresh, whith previously white screen).
@@ -615,6 +618,29 @@ typedef struct {
 
 void epd_reset_runtime_diagnostics(void);
 bool epd_get_runtime_diagnostics(EpdRuntimeDiagnostics* diagnostics);
+
+typedef struct {
+  uint32_t queue_depth;
+  uint32_t prefill_target;
+  uint32_t queue_depth_at_start[2];
+  uint32_t queue_min_watermark[2];
+  uint32_t queue_empty_count[2];
+  uint32_t queue_push_count[2];
+  uint32_t queue_pop_count[2];
+  uint32_t feeder_wait_count[2];
+  uint32_t feeder_iterations[2];
+  uint32_t gdma_eof_count;
+  uint32_t last_good_line;
+  uint32_t current_frame_index;
+  uint32_t last_queue_level_before_empty;
+  uint32_t first_empty_frame;
+  uint32_t first_empty_line;
+  uint32_t first_empty_queue;
+  uint32_t prefill_timeout_count;
+} EpdLineQueueDiagnostics;
+
+void epd_reset_line_queue_diagnostics(void);
+bool epd_get_line_queue_diagnostics(EpdLineQueueDiagnostics* diagnostics);
 
 #ifdef __cplusplus
 }

@@ -22,6 +22,10 @@
 static inline int min(int x, int y) { return x < y ? x : y; }
 static inline int max(int x, int y) { return x > y ? x : y; }
 
+#ifndef EPDY_LINE_QUEUE_DEPTH
+#define EPDY_LINE_QUEUE_DEPTH 32
+#endif
+
 const int clear_cycle_time = 12;
 
 #define RTOS_ERROR_CHECK(x)                                                    \
@@ -255,6 +259,12 @@ void epd_renderer_init(enum EpdInitOptions options) {
 
     for (int i = 0; i < NUM_RENDER_THREADS; i++) {
         render_context.feed_done_smphr[i] = xSemaphoreCreateBinary();
+#if LINE_QUEUE_PREFILL_TARGET > 0
+        render_context.prefill_ready_smphr[i] = xSemaphoreCreateBinary();
+        render_context.prefill_release_smphr[i] = xSemaphoreCreateBinary();
+        assert(render_context.prefill_ready_smphr[i] != NULL);
+        assert(render_context.prefill_release_smphr[i] != NULL);
+#endif
     }
 
     // When using the LCD peripheral, we may need padding lines to
@@ -262,7 +272,7 @@ void epd_renderer_init(enum EpdInitOptions options) {
     render_context.line_threads = (uint8_t *)heap_caps_malloc(
         rounded_display_height(), MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
 
-    int queue_len = 32;
+    int queue_len = EPDY_LINE_QUEUE_DEPTH;
     if (options & EPD_FEED_QUEUE_32) {
         queue_len = 32;
     } else if (options & EPD_FEED_QUEUE_8) {
@@ -274,6 +284,15 @@ void epd_renderer_init(enum EpdInitOptions options) {
 #elif defined(RENDER_METHOD_I2S)
     size_t queue_elem_size = epd_width();
 #endif
+
+    assert(queue_len > LINE_QUEUE_PREFILL_TARGET);
+    const size_t queue_memory_cost =
+        (size_t)NUM_RENDER_THREADS * queue_len * queue_elem_size;
+    ESP_LOGI("epd", "line queue: count=%d depth=%d usable=%d element=%u internal_cost=%u prefill=%d",
+             NUM_RENDER_THREADS, queue_len, queue_len - 1,
+             (unsigned)queue_elem_size, (unsigned)queue_memory_cost,
+             LINE_QUEUE_PREFILL_TARGET);
+    epd_line_queue_diagnostics_configure(queue_len, LINE_QUEUE_PREFILL_TARGET);
 
     for (int i = 0; i < NUM_RENDER_THREADS; i++) {
         render_context.line_queues[i].size = queue_len;
@@ -315,6 +334,10 @@ void epd_renderer_deinit() {
         free(render_context.line_queues[i].buf);
         free(render_context.feed_line_buffers[i]);
         vSemaphoreDelete(render_context.feed_done_smphr[i]);
+#if LINE_QUEUE_PREFILL_TARGET > 0
+        vSemaphoreDelete(render_context.prefill_ready_smphr[i]);
+        vSemaphoreDelete(render_context.prefill_release_smphr[i]);
+#endif
         vTaskDelete(render_context.feed_tasks[i]);
     }
 

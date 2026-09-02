@@ -51,6 +51,7 @@
 #include <rom/cache.h>
 
 #include "../output_common/lut.h"
+#include "render_lcd.h"
 
 #define TAG "epdiy"
 
@@ -299,6 +300,7 @@ IRAM_ATTR static void lcd_isr_vsync(void *args)
 static IRAM_ATTR bool lcd_rgb_panel_eof_handler(gdma_channel_handle_t dma_chan, gdma_event_data_t *event_data, void *user_data)
 {
     runtime_dma_eof_callback_count += 1;
+    epd_line_queue_diagnostics_gdma_eof();
     dma_descriptor_t *desc = (dma_descriptor_t *)event_data->tx_eof_desc_addr;
     // Figure out which bounce buffer to write to.
     // Note: what we receive is the *last* descriptor of this bounce buffer.

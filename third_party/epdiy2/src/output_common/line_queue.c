@@ -46,3 +46,10 @@ void IRAM_ATTR lq_reset(LineQueue_t* queue) {
     queue->current = 0;
     queue->last = 0;
 }
+
+int IRAM_ATTR lq_level(LineQueue_t* queue) {
+    int current = atomic_load_explicit(&queue->current, memory_order_acquire);
+    int last = atomic_load_explicit(&queue->last, memory_order_acquire);
+    int level = current - last;
+    return level >= 0 ? level : level + queue->size;
+}

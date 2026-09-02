@@ -10,6 +10,7 @@ extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
 #ifdef RENDER_METHOD_LCD
 
 #include <rom/cache.h>
+#include <esp_attr.h>
 #include <esp_log.h>
 
 #include "render_lcd.h"
@@ -20,6 +21,110 @@ extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
 #include "../output_common/line_queue.h"
 #include "../output_common/lut.h"
 #include "../output_common/render_context.h"
+
+#ifndef EPDY_STARVATION_DIAGNOSTICS
+#define EPDY_STARVATION_DIAGNOSTICS 0
+#endif
+
+#ifndef EPDY_LINE_QUEUE_PREFILL_TIMEOUT_MS
+#define EPDY_LINE_QUEUE_PREFILL_TIMEOUT_MS 2000
+#endif
+
+#define LINE_QUEUE_DIAGNOSTICS_MAGIC 0x31513150u
+#define LINE_QUEUE_DIAGNOSTICS_UNSET UINT32_MAX
+
+typedef struct {
+    uint32_t magic;
+    EpdLineQueueDiagnostics values;
+} EpdLineQueueDiagnosticsStorage;
+
+static RTC_NOINIT_ATTR EpdLineQueueDiagnosticsStorage line_queue_diagnostics;
+
+void epd_reset_line_queue_diagnostics(void) {
+    memset(&line_queue_diagnostics, 0, sizeof(line_queue_diagnostics));
+    line_queue_diagnostics.magic = LINE_QUEUE_DIAGNOSTICS_MAGIC;
+    line_queue_diagnostics.values.last_good_line = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    line_queue_diagnostics.values.first_empty_frame = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    line_queue_diagnostics.values.first_empty_line = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    line_queue_diagnostics.values.first_empty_queue = LINE_QUEUE_DIAGNOSTICS_UNSET;
+}
+
+bool epd_get_line_queue_diagnostics(EpdLineQueueDiagnostics* diagnostics) {
+    if (diagnostics == NULL || line_queue_diagnostics.magic != LINE_QUEUE_DIAGNOSTICS_MAGIC) {
+        return false;
+    }
+    memcpy(diagnostics, &line_queue_diagnostics.values, sizeof(*diagnostics));
+    return true;
+}
+
+void epd_line_queue_diagnostics_configure(uint32_t queue_depth, uint32_t prefill_target) {
+    if (line_queue_diagnostics.magic != LINE_QUEUE_DIAGNOSTICS_MAGIC) {
+        epd_reset_line_queue_diagnostics();
+    }
+    line_queue_diagnostics.values.queue_depth = queue_depth;
+    line_queue_diagnostics.values.prefill_target = prefill_target;
+}
+
+void IRAM_ATTR epd_line_queue_diagnostics_gdma_eof(void) {
+#if EPDY_STARVATION_DIAGNOSTICS
+    line_queue_diagnostics.values.gdma_eof_count++;
+#endif
+}
+
+static inline void IRAM_ATTR record_feeder_iteration(int thread_id) {
+#if EPDY_STARVATION_DIAGNOSTICS
+    line_queue_diagnostics.values.feeder_iterations[thread_id]++;
+#endif
+}
+
+static inline void IRAM_ATTR record_feeder_wait(int thread_id) {
+#if EPDY_STARVATION_DIAGNOSTICS
+    line_queue_diagnostics.values.feeder_wait_count[thread_id]++;
+#endif
+}
+
+static inline void IRAM_ATTR record_queue_push(int thread_id) {
+#if EPDY_STARVATION_DIAGNOSTICS
+    line_queue_diagnostics.values.queue_push_count[thread_id]++;
+#endif
+}
+
+static inline void IRAM_ATTR record_frame_start(RenderContext_t* ctx) {
+#if EPDY_STARVATION_DIAGNOSTICS
+    EpdLineQueueDiagnostics* d = &line_queue_diagnostics.values;
+    d->current_frame_index = ctx->current_frame;
+    for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
+        const uint32_t level = lq_level(&ctx->line_queues[i]);
+        d->queue_depth_at_start[i] = level;
+        if (ctx->current_frame == 0 || level < d->queue_min_watermark[i]) {
+            d->queue_min_watermark[i] = level;
+        }
+    }
+#endif
+}
+
+static inline void IRAM_ATTR record_queue_pop(RenderContext_t* ctx, int thread_id,
+                                               uint32_t line, uint32_t before,
+                                               bool success) {
+#if EPDY_STARVATION_DIAGNOSTICS
+    EpdLineQueueDiagnostics* d = &line_queue_diagnostics.values;
+    if (success) {
+        d->queue_pop_count[thread_id]++;
+        d->last_good_line = line;
+        if (before < d->queue_min_watermark[thread_id]) {
+            d->queue_min_watermark[thread_id] = before;
+        }
+    } else {
+        d->queue_empty_count[thread_id]++;
+        d->last_queue_level_before_empty = before;
+        if (d->first_empty_line == LINE_QUEUE_DIAGNOSTICS_UNSET) {
+            d->first_empty_frame = ctx->current_frame;
+            d->first_empty_line = line;
+            d->first_empty_queue = thread_id;
+        }
+    }
+#endif
+}
 
 static bool IRAM_ATTR fill_line_noop(RenderContext_t* ctx, uint8_t *line) {
     memset(line, 0x00, ctx->display_width / 4);
@@ -42,13 +147,21 @@ static bool IRAM_ATTR retrieve_line_isr(RenderContext_t* ctx, uint8_t *buf) {
         return false;
     }
     int thread = ctx->line_threads[ctx->lines_consumed];
-    assert(thread < NUM_RENDER_THREADS);
+    if (thread >= NUM_RENDER_THREADS) {
+        ctx->error |= EPD_DRAW_EMPTY_LINE_QUEUE;
+        memset(buf, 0x00, ctx->display_width / 4);
+        ctx->lines_consumed += 1;
+        return false;
+    }
 
     LineQueue_t *lq = &ctx->line_queues[thread];
+    const uint32_t level_before = lq_level(lq);
 
     BaseType_t awoken = pdFALSE;
 
-    if (lq_read(lq, buf) != 0) {
+    const bool read_ok = lq_read(lq, buf) == 0;
+    record_queue_pop(ctx, thread, ctx->lines_consumed, level_before, read_ok);
+    if (!read_ok) {
         ctx->error |= EPD_DRAW_EMPTY_LINE_QUEUE;
         memset(buf, 0x00, ctx->display_width / 4);
     }
@@ -88,7 +201,45 @@ void lcd_do_update(RenderContext_t *ctx) {
         epdiy_diagnostic_detail(EPD_DIAG_FEEDER_START, k);
         if (k == 0) epdiy_diagnostic_stage(11);  // feeder tasks notified
 
-        // transmission is started in renderer threads, now wait util it's done
+#if LINE_QUEUE_PREFILL_TARGET > 0
+        bool prefill_ok = true;
+        for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
+            if (xSemaphoreTake(ctx->prefill_ready_smphr[i],
+                               pdMS_TO_TICKS(EPDY_LINE_QUEUE_PREFILL_TIMEOUT_MS)) != pdTRUE) {
+                prefill_ok = false;
+                break;
+            }
+        }
+        if (!prefill_ok) {
+            ctx->error |= EPD_DRAW_LINE_QUEUE_PREFILL_TIMEOUT;
+#if EPDY_STARVATION_DIAGNOSTICS
+            line_queue_diagnostics.values.prefill_timeout_count++;
+#endif
+            for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
+                xSemaphoreGive(ctx->prefill_release_smphr[i]);
+            }
+            for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
+                xSemaphoreTake(ctx->feed_done_smphr[i], portMAX_DELAY);
+            }
+            epd_lcd_line_source_cb(NULL, NULL);
+            epd_lcd_frame_done_cb(NULL, NULL);
+            epd_set_mode(0);
+            return;
+        }
+
+        record_frame_start(ctx);
+        epdiy_diagnostic_detail(EPD_DIAG_FRAME_READY, ctx->current_frame);
+        epd_lcd_line_source_cb((line_cb_func_t)&retrieve_line_isr, ctx);
+        epd_lcd_start_frame();
+        // Release the worker on the other core first. Releasing the local
+        // maximum-priority worker first would preempt this coordinator before
+        // the second worker is released.
+        xSemaphoreGive(ctx->prefill_release_smphr[!xPortGetCoreID()]);
+        xSemaphoreGive(ctx->prefill_release_smphr[xPortGetCoreID()]);
+#endif
+
+        // Transmission is either started by a renderer thread (legacy path),
+        // or after the explicit queue-watermark barrier above.
         epdiy_diagnostic_detail(EPD_DIAG_FRAME_WAIT_ENTER, k);
         if (k == 0) epdiy_diagnostic_stage(12);  // waiting for DMA frame_done
         xSemaphoreTake(ctx->frame_done, portMAX_DELAY);
@@ -167,37 +318,58 @@ void IRAM_ATTR lcd_calculate_frame(RenderContext_t *ctx, int thread_id) {
 
     assert(area.width == ctx->display_width && area.x == 0 && !ctx->error);
 
-    // index of the line that triggers the frame output when processed
+    // Index of the line that triggers the legacy, non-prefill output path.
+#if LINE_QUEUE_PREFILL_TARGET == 0
     int trigger_line = int_min(63, max_y - min_y);
+#else
+    bool prefill_reported = false;
+#endif
 
     while (l = atomic_fetch_add(&ctx->lines_prepared, 1), l < ctx->lines_total) {
+
+        record_feeder_iteration(thread_id);
 
         ctx->line_threads[l] = thread_id;
 
         // queue is sufficiently filled to fill both bounce buffers, frame
         // can begin
+#if LINE_QUEUE_PREFILL_TARGET == 0
         if (l - min_y == trigger_line) {
             epdiy_diagnostic_detail(EPD_DIAG_FRAME_READY, ctx->current_frame);
             epd_lcd_line_source_cb((line_cb_func_t)&retrieve_line_isr, ctx);
             epd_lcd_start_frame();
         }
+#endif
 
         if (l < min_y || l >= max_y ||
             (ctx->drawn_lines != NULL &&
              !ctx->drawn_lines[l - area.y])) {
             uint8_t *buf = NULL;
+            bool waited = false;
             while (buf == NULL) {
                 // break in case of errors
-                if (ctx->error & EPD_DRAW_EMPTY_LINE_QUEUE) {
-                    printf("on err 1: %d %d\n", ctx->lines_prepared, ctx->lines_consumed);
+                if (ctx->error) {
                     lq_reset(lq);
                     return;
                 };
 
                 buf = lq_current(lq);
+                if (buf == NULL && !waited) {
+                    record_feeder_wait(thread_id);
+                    waited = true;
+                }
             }
             memset(buf, 0x00, lq->element_size);
             lq_commit(lq);
+            record_queue_push(thread_id);
+#if LINE_QUEUE_PREFILL_TARGET > 0
+            if (!prefill_reported && lq_level(lq) >= LINE_QUEUE_PREFILL_TARGET) {
+                prefill_reported = true;
+                xSemaphoreGive(ctx->prefill_ready_smphr[thread_id]);
+                xSemaphoreTake(ctx->prefill_release_smphr[thread_id], portMAX_DELAY);
+                if (ctx->error) return;
+            }
+#endif
             continue;
         }
 
@@ -209,20 +381,33 @@ void IRAM_ATTR lcd_calculate_frame(RenderContext_t *ctx, int thread_id) {
         lp = (uint32_t *)ptr;
 
         uint8_t *buf = NULL;
+        bool waited = false;
         while (buf == NULL) {
             // break in case of errors
-            if (ctx->error & EPD_DRAW_EMPTY_LINE_QUEUE) {
+            if (ctx->error) {
                 lq_reset(lq);
-                printf("on err 2: %d %d\n", ctx->lines_prepared, ctx->lines_consumed);
                 return;
             };
 
             buf = lq_current(lq);
+            if (buf == NULL && !waited) {
+                record_feeder_wait(thread_id);
+                waited = true;
+            }
         }
 
         (*input_calc_func)(lp, buf, ctx->conversion_lut, ctx->display_width);
 
         lq_commit(lq);
+        record_queue_push(thread_id);
+#if LINE_QUEUE_PREFILL_TARGET > 0
+        if (!prefill_reported && lq_level(lq) >= LINE_QUEUE_PREFILL_TARGET) {
+            prefill_reported = true;
+            xSemaphoreGive(ctx->prefill_ready_smphr[thread_id]);
+            xSemaphoreTake(ctx->prefill_release_smphr[thread_id], portMAX_DELAY);
+            if (ctx->error) return;
+        }
+#endif
     }
 }
 
