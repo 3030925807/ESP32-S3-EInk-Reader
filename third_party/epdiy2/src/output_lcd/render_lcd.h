@@ -21,7 +21,7 @@ void lcd_calculate_frame(RenderContext_t *ctx, int thread_id);
 void epd_line_queue_diagnostics_configure(uint32_t queue_depth, uint32_t prefill_target);
 void epd_line_queue_diagnostics_gdma_eof(void);
 void epd_line_queue_diagnostics_configure_prep_task(
-    int thread_id, uint32_t stack_size, uint32_t priority, uint32_t core);
+    int thread_id, uint32_t stack_size, uint32_t priority, int32_t core);
 void epd_line_queue_diagnostics_prep_stack_before(
     int thread_id, uint32_t free_min);
 void epd_line_queue_diagnostics_prep_stack_after(

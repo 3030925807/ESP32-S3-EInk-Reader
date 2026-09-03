@@ -30,6 +30,14 @@ static inline int max(int x, int y) { return x > y ? x : y; }
 #define EPDY_PREP_TASK_STACK_SIZE (1 << 11)
 #endif
 
+#ifndef EPDY_PREP_TASK0_CORE
+#define EPDY_PREP_TASK0_CORE 0
+#endif
+
+#ifndef EPDY_PREP_TASK1_CORE
+#define EPDY_PREP_TASK1_CORE 1
+#endif
+
 const int clear_cycle_time = 12;
 
 #define RTOS_ERROR_CHECK(x)                                                    \
@@ -304,6 +312,8 @@ void epd_renderer_init(enum EpdInitOptions options) {
     epd_line_queue_diagnostics_configure(queue_len, LINE_QUEUE_PREFILL_TARGET);
 
     for (int i = 0; i < NUM_RENDER_THREADS; i++) {
+        const BaseType_t prep_core =
+            i == 0 ? EPDY_PREP_TASK0_CORE : EPDY_PREP_TASK1_CORE;
         render_context.line_queues[i].size = queue_len;
         render_context.line_queues[i].element_size = queue_elem_size;
         render_context.line_queues[i].current = 0;
@@ -315,10 +325,10 @@ void epd_renderer_init(enum EpdInitOptions options) {
         assert(render_context.feed_line_buffers[i] != NULL);
         RTOS_ERROR_CHECK(xTaskCreatePinnedToCore(
             render_thread, "epd_prep", EPDY_PREP_TASK_STACK_SIZE, (void *)i,
-            configMAX_PRIORITIES, &render_context.feed_tasks[i], i));
+            configMAX_PRIORITIES, &render_context.feed_tasks[i], prep_core));
         epd_line_queue_diagnostics_configure_prep_task(
             i, EPDY_PREP_TASK_STACK_SIZE,
-            uxTaskPriorityGet(render_context.feed_tasks[i]), i);
+            uxTaskPriorityGet(render_context.feed_tasks[i]), prep_core);
         if (render_context.line_queues[i].buf == NULL) {
             ESP_LOGE("epd", "could not allocate line queue!");
             abort();

@@ -74,7 +74,7 @@ void epd_line_queue_diagnostics_configure(uint32_t queue_depth, uint32_t prefill
 }
 
 void epd_line_queue_diagnostics_configure_prep_task(
-    int thread_id, uint32_t stack_size, uint32_t priority, uint32_t core) {
+    int thread_id, uint32_t stack_size, uint32_t priority, int32_t core) {
 #if EPDY_STARVATION_DIAGNOSTICS
     if (thread_id < 0 || thread_id >= NUM_RENDER_THREADS) return;
     EpdLineQueueDiagnostics* d = &line_queue_diagnostics.values;

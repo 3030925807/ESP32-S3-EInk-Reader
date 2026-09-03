@@ -692,7 +692,7 @@ typedef struct {
   uint32_t prep_task_stack_size;
   uint32_t prep_task_stack_memory_cost;
   uint32_t prep_task_priority[2];
-  uint32_t prep_task_core[2];
+  int32_t prep_task_core[2];
   uint32_t prep_task_stack_free_min_before_refresh[2];
   uint32_t prep_task_stack_free_min_during_refresh[2];
   uint32_t prep_task_stack_free_min_after_refresh[2];
