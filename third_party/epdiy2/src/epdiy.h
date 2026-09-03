@@ -688,6 +688,14 @@ typedef struct {
   uint32_t first_empty_line;
   uint32_t first_empty_queue;
   uint32_t prefill_timeout_count;
+  uint32_t completed_phase_count;
+  uint32_t prep_task_stack_size;
+  uint32_t prep_task_stack_memory_cost;
+  uint32_t prep_task_priority[2];
+  uint32_t prep_task_core[2];
+  uint32_t prep_task_stack_free_min_before_refresh[2];
+  uint32_t prep_task_stack_free_min_during_refresh[2];
+  uint32_t prep_task_stack_free_min_after_refresh[2];
 } EpdLineQueueDiagnostics;
 
 void epd_reset_line_queue_diagnostics(void);

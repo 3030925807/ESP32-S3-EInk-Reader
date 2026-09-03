@@ -26,6 +26,10 @@ static inline int max(int x, int y) { return x > y ? x : y; }
 #define EPDY_LINE_QUEUE_DEPTH 32
 #endif
 
+#ifndef EPDY_PREP_TASK_STACK_SIZE
+#define EPDY_PREP_TASK_STACK_SIZE (1 << 11)
+#endif
+
 const int clear_cycle_time = 12;
 
 #define RTOS_ERROR_CHECK(x)                                                    \
@@ -191,7 +195,11 @@ static void IRAM_ATTR render_thread(void* arg) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
 #ifdef RENDER_METHOD_LCD
+        epd_line_queue_diagnostics_prep_stack_before(
+            thread_id, uxTaskGetStackHighWaterMark(NULL));
         lcd_calculate_frame(&render_context, thread_id);
+        epd_line_queue_diagnostics_prep_stack_after(
+            thread_id, uxTaskGetStackHighWaterMark(NULL));
 #elif defined(RENDER_METHOD_I2S)
         if (thread_id == 0) {
             i2s_fetch_frame_data(&render_context, thread_id);
@@ -288,10 +296,11 @@ void epd_renderer_init(enum EpdInitOptions options) {
     assert(queue_len > LINE_QUEUE_PREFILL_TARGET);
     const size_t queue_memory_cost =
         (size_t)NUM_RENDER_THREADS * queue_len * queue_elem_size;
-    ESP_LOGI("epd", "line queue: count=%d depth=%d usable=%d element=%u internal_cost=%u prefill=%d",
+    ESP_LOGI("epd", "line queue: count=%d depth=%d usable=%d element=%u internal_cost=%u prefill=%d prep_stack=%u stack_cost=%u",
              NUM_RENDER_THREADS, queue_len, queue_len - 1,
              (unsigned)queue_elem_size, (unsigned)queue_memory_cost,
-             LINE_QUEUE_PREFILL_TARGET);
+             LINE_QUEUE_PREFILL_TARGET, (unsigned)EPDY_PREP_TASK_STACK_SIZE,
+             (unsigned)(NUM_RENDER_THREADS * EPDY_PREP_TASK_STACK_SIZE));
     epd_line_queue_diagnostics_configure(queue_len, LINE_QUEUE_PREFILL_TARGET);
 
     for (int i = 0; i < NUM_RENDER_THREADS; i++) {
@@ -305,8 +314,11 @@ void epd_renderer_init(enum EpdInitOptions options) {
         render_context.feed_line_buffers[i] = (uint8_t *)heap_caps_malloc(render_context.display_width, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
         assert(render_context.feed_line_buffers[i] != NULL);
         RTOS_ERROR_CHECK(xTaskCreatePinnedToCore(
-            render_thread, "epd_prep", 1 << 11, (void *)i,
+            render_thread, "epd_prep", EPDY_PREP_TASK_STACK_SIZE, (void *)i,
             configMAX_PRIORITIES, &render_context.feed_tasks[i], i));
+        epd_line_queue_diagnostics_configure_prep_task(
+            i, EPDY_PREP_TASK_STACK_SIZE,
+            uxTaskPriorityGet(render_context.feed_tasks[i]), i);
         if (render_context.line_queues[i].buf == NULL) {
             ESP_LOGE("epd", "could not allocate line queue!");
             abort();
