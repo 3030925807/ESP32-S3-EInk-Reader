@@ -195,7 +195,7 @@ void IRAM_ATTR calc_epd_input_1ppB(
  */
 
 __attribute__((optimize("O3")))
-void IRAM_ATTR calc_epd_input_1ppB_64k(
+void IRAM_ATTR calc_epd_input_1ppB_64k_reference(
     const uint32_t *ld,
     uint8_t *epd_input,
     const uint8_t *conversion_lut,
@@ -220,6 +220,48 @@ void IRAM_ATTR calc_epd_input_1ppB_64k(
     epd_input[j + 1] = conversion_lut[*(lp++)];;
     epd_input[j + 1] |=  (conversion_lut[*(lp++)] << 4);
   }
+#endif
+}
+
+/* Most full-screen reader updates retain large white regions.  A word of four
+ * unchanged-white transitions has one phase-specific output byte; avoid two
+ * scattered 64 KiB LUT reads for that common case, while retaining the exact
+ * reference lookup for every other input word. */
+__attribute__((optimize("O3")))
+void IRAM_ATTR calc_epd_input_1ppB_64k_optimized(
+    const uint32_t *ld,
+    uint8_t *epd_input,
+    const uint8_t *conversion_lut,
+    uint32_t epd_width
+) {
+#ifdef RENDER_METHOD_LCD
+  const uint8_t unchanged_white = conversion_lut[0xFFFFu] * 0x11u;
+  const uint32_t words = epd_width / 4;
+  for (uint32_t j = 0; j < words; ++j) {
+    const uint32_t pixels = *ld++;
+    if (__builtin_expect(pixels == 0xFFFFFFFFu, 1)) {
+      epd_input[j] = unchanged_white;
+    } else {
+      epd_input[j] = (conversion_lut[pixels >> 16] << 4) |
+                     conversion_lut[pixels & 0xFFFFu];
+    }
+  }
+#elif RENDER_METHOD_I2S
+  calc_epd_input_1ppB_64k_reference(ld, epd_input, conversion_lut, epd_width);
+#endif
+}
+
+__attribute__((optimize("O3")))
+void IRAM_ATTR calc_epd_input_1ppB_64k(
+    const uint32_t *ld,
+    uint8_t *epd_input,
+    const uint8_t *conversion_lut,
+    uint32_t epd_width
+) {
+#ifdef EPDY_OPTIMIZED_1PPB_64K
+  calc_epd_input_1ppB_64k_optimized(ld, epd_input, conversion_lut, epd_width);
+#else
+  calc_epd_input_1ppB_64k_reference(ld, epd_input, conversion_lut, epd_width);
 #endif
 }
 

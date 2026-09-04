@@ -30,6 +30,10 @@ extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
 #define EPDY_LINE_QUEUE_PREFILL_TIMEOUT_MS 2000
 #endif
 
+#ifndef EPDY_LIGHTWEIGHT_STARVATION_DIAGNOSTICS
+#define EPDY_LIGHTWEIGHT_STARVATION_DIAGNOSTICS 0
+#endif
+
 #define LINE_QUEUE_DIAGNOSTICS_MAGIC 0x33445150u
 #define LINE_QUEUE_DIAGNOSTICS_UNSET UINT32_MAX
 
@@ -44,6 +48,12 @@ typedef struct {
 } EpdLineQueueDiagnosticsStorage;
 
 static RTC_NOINIT_ATTR EpdLineQueueDiagnosticsStorage line_queue_diagnostics;
+#if EPDY_LIGHTWEIGHT_STARVATION_DIAGNOSTICS
+static DRAM_ATTR EpdLineQueueDiagnostics live_line_queue_diagnostics;
+#define DIAG_WORKING live_line_queue_diagnostics
+#else
+#define DIAG_WORKING line_queue_diagnostics.working
+#endif
 
 static uint32_t IRAM_ATTR diagnostics_checksum(
     const EpdLineQueueDiagnostics* diagnostics) {
@@ -58,7 +68,7 @@ static uint32_t IRAM_ATTR diagnostics_checksum(
 static void IRAM_ATTR seal_line_queue_diagnostics(void) {
     EpdLineQueueDiagnosticsStorage* storage = &line_queue_diagnostics;
     storage->sealed_valid = 0;
-    memcpy(&storage->sealed, &storage->working, sizeof(storage->sealed));
+    memcpy(&storage->sealed, &DIAG_WORKING, sizeof(storage->sealed));
     storage->sealed_checksum = diagnostics_checksum(&storage->sealed);
     __sync_synchronize();
     storage->sealed_valid = 1;
@@ -66,21 +76,24 @@ static void IRAM_ATTR seal_line_queue_diagnostics(void) {
 
 void epd_reset_line_queue_diagnostics(void) {
     memset(&line_queue_diagnostics, 0, sizeof(line_queue_diagnostics));
+#if EPDY_LIGHTWEIGHT_STARVATION_DIAGNOSTICS
+    memset(&live_line_queue_diagnostics, 0, sizeof(live_line_queue_diagnostics));
+#endif
     line_queue_diagnostics.version = EPD_LINE_QUEUE_DIAGNOSTICS_VERSION;
     line_queue_diagnostics.working_valid = 1;
-    line_queue_diagnostics.working.last_good_line = LINE_QUEUE_DIAGNOSTICS_UNSET;
-    line_queue_diagnostics.working.last_frame_index = LINE_QUEUE_DIAGNOSTICS_UNSET;
-    line_queue_diagnostics.working.first_empty_frame = LINE_QUEUE_DIAGNOSTICS_UNSET;
-    line_queue_diagnostics.working.first_empty_line = LINE_QUEUE_DIAGNOSTICS_UNSET;
-    line_queue_diagnostics.working.first_empty_queue = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    DIAG_WORKING.last_good_line = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    DIAG_WORKING.last_frame_index = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    DIAG_WORKING.first_empty_frame = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    DIAG_WORKING.first_empty_line = LINE_QUEUE_DIAGNOSTICS_UNSET;
+    DIAG_WORKING.first_empty_queue = LINE_QUEUE_DIAGNOSTICS_UNSET;
     for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
-        line_queue_diagnostics.working.first_empty_queue_level[i] =
+        DIAG_WORKING.first_empty_queue_level[i] =
             LINE_QUEUE_DIAGNOSTICS_UNSET;
-        line_queue_diagnostics.working.prep_task_stack_free_min_before_refresh[i] =
+        DIAG_WORKING.prep_task_stack_free_min_before_refresh[i] =
             LINE_QUEUE_DIAGNOSTICS_UNSET;
-        line_queue_diagnostics.working.prep_task_stack_free_min_during_refresh[i] =
+        DIAG_WORKING.prep_task_stack_free_min_during_refresh[i] =
             LINE_QUEUE_DIAGNOSTICS_UNSET;
-        line_queue_diagnostics.working.prep_task_stack_free_min_after_refresh[i] =
+        DIAG_WORKING.prep_task_stack_free_min_after_refresh[i] =
             LINE_QUEUE_DIAGNOSTICS_UNSET;
     }
     __sync_synchronize();
@@ -112,8 +125,8 @@ void epd_line_queue_diagnostics_configure(uint32_t queue_depth, uint32_t prefill
     if (line_queue_diagnostics.magic != LINE_QUEUE_DIAGNOSTICS_MAGIC) {
         epd_reset_line_queue_diagnostics();
     }
-    line_queue_diagnostics.working.queue_depth = queue_depth;
-    line_queue_diagnostics.working.prefill_target = prefill_target;
+    DIAG_WORKING.queue_depth = queue_depth;
+    DIAG_WORKING.prefill_target = prefill_target;
     seal_line_queue_diagnostics();
 }
 
@@ -121,7 +134,7 @@ void epd_line_queue_diagnostics_configure_prep_task(
     int thread_id, uint32_t stack_size, uint32_t priority, int32_t core) {
 #if EPDY_STARVATION_DIAGNOSTICS
     if (thread_id < 0 || thread_id >= NUM_RENDER_THREADS) return;
-    EpdLineQueueDiagnostics* d = &line_queue_diagnostics.working;
+    EpdLineQueueDiagnostics* d = &DIAG_WORKING;
     d->prep_task_stack_size = stack_size;
     d->prep_task_stack_memory_cost = stack_size * NUM_RENDER_THREADS;
     d->prep_task_priority[thread_id] = priority;
@@ -140,7 +153,7 @@ void epd_line_queue_diagnostics_prep_stack_before(
 #if EPDY_STARVATION_DIAGNOSTICS
     if (thread_id < 0 || thread_id >= NUM_RENDER_THREADS) return;
     uint32_t* before =
-        &line_queue_diagnostics.working.prep_task_stack_free_min_before_refresh[thread_id];
+        &DIAG_WORKING.prep_task_stack_free_min_before_refresh[thread_id];
     if (*before == LINE_QUEUE_DIAGNOSTICS_UNSET) *before = free_min;
 #else
     (void)thread_id;
@@ -152,7 +165,7 @@ void epd_line_queue_diagnostics_prep_stack_after(
     int thread_id, uint32_t free_min) {
 #if EPDY_STARVATION_DIAGNOSTICS
     if (thread_id < 0 || thread_id >= NUM_RENDER_THREADS) return;
-    EpdLineQueueDiagnostics* d = &line_queue_diagnostics.working;
+    EpdLineQueueDiagnostics* d = &DIAG_WORKING;
     uint32_t* during = &d->prep_task_stack_free_min_during_refresh[thread_id];
     if (*during == LINE_QUEUE_DIAGNOSTICS_UNSET || free_min < *during) {
         *during = free_min;
@@ -166,31 +179,31 @@ void epd_line_queue_diagnostics_prep_stack_after(
 
 void IRAM_ATTR epd_line_queue_diagnostics_gdma_eof(void) {
 #if EPDY_STARVATION_DIAGNOSTICS
-    line_queue_diagnostics.working.gdma_eof_count++;
+    DIAG_WORKING.gdma_eof_count++;
 #endif
 }
 
 static inline void IRAM_ATTR record_feeder_iteration(int thread_id) {
 #if EPDY_STARVATION_DIAGNOSTICS
-    line_queue_diagnostics.working.feeder_iterations[thread_id]++;
+    DIAG_WORKING.feeder_iterations[thread_id]++;
 #endif
 }
 
 static inline void IRAM_ATTR record_feeder_wait(int thread_id) {
 #if EPDY_STARVATION_DIAGNOSTICS
-    line_queue_diagnostics.working.feeder_wait_count[thread_id]++;
+    DIAG_WORKING.feeder_wait_count[thread_id]++;
 #endif
 }
 
 static inline void IRAM_ATTR record_queue_push(int thread_id) {
 #if EPDY_STARVATION_DIAGNOSTICS
-    line_queue_diagnostics.working.queue_push_count[thread_id]++;
+    DIAG_WORKING.queue_push_count[thread_id]++;
 #endif
 }
 
 static inline void IRAM_ATTR record_frame_start(RenderContext_t* ctx) {
 #if EPDY_STARVATION_DIAGNOSTICS
-    EpdLineQueueDiagnostics* d = &line_queue_diagnostics.working;
+    EpdLineQueueDiagnostics* d = &DIAG_WORKING;
     d->last_frame_index = ctx->current_frame;
     for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
         const uint32_t level = lq_level(&ctx->line_queues[i]);
@@ -206,7 +219,7 @@ static inline void IRAM_ATTR record_queue_pop(RenderContext_t* ctx, int thread_i
                                                uint32_t line, uint32_t before,
                                                bool success) {
 #if EPDY_STARVATION_DIAGNOSTICS
-    EpdLineQueueDiagnostics* d = &line_queue_diagnostics.working;
+    EpdLineQueueDiagnostics* d = &DIAG_WORKING;
     if (success) {
         d->queue_pop_count[thread_id]++;
         d->last_good_line = line;
@@ -324,7 +337,7 @@ void lcd_do_update(RenderContext_t *ctx) {
         if (!prefill_ok) {
             ctx->error |= EPD_DRAW_LINE_QUEUE_PREFILL_TIMEOUT;
 #if EPDY_STARVATION_DIAGNOSTICS
-            line_queue_diagnostics.working.prefill_timeout_count++;
+            DIAG_WORKING.prefill_timeout_count++;
 #endif
             for (int i = 0; i < NUM_RENDER_THREADS; ++i) {
                 xSemaphoreGive(ctx->prefill_release_smphr[i]);
@@ -368,7 +381,7 @@ void lcd_do_update(RenderContext_t *ctx) {
 
         ctx->current_frame++;
 #if EPDY_STARVATION_DIAGNOSTICS
-        line_queue_diagnostics.working.completed_phase_count = ctx->current_frame;
+        DIAG_WORKING.completed_phase_count = ctx->current_frame;
 #endif
         epdiy_diagnostic_detail(EPD_DIAG_PHASE_DONE, k);
 
