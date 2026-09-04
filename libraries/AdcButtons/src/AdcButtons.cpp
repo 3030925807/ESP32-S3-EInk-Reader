@@ -1,5 +1,10 @@
 #include "AdcButtons.h"
 
+#if !defined(ARDUINO)
+#include "driver/adc.h"
+#include "esp_timer.h"
+#endif
+
 namespace adc_buttons {
 namespace {
 // 2026-08-29, GPIO19, 12-bit ADC. Ordered measured ranges:
@@ -21,19 +26,41 @@ constexpr int NONE_ACCEPT_MAX = 4095;
 ReaderButton candidate = ReaderButton::UNKNOWN;
 ReaderButton active = ReaderButton::NONE;
 uint32_t candidate_since_ms = 0;
+
+uint32_t buttonMillis() {
+#if defined(ARDUINO)
+    return millis();
+#else
+    return static_cast<uint32_t>(esp_timer_get_time() / 1000);
+#endif
+}
 }  // namespace
 
 void initAdcButtons() {
+#if defined(ARDUINO)
     pinMode(BUTTON_ADC_GPIO, INPUT);
     analogReadResolution(ADC_RESOLUTION_BITS);
     analogSetPinAttenuation(BUTTON_ADC_GPIO, ADC_11db);
+#else
+    // ESP32-S3 GPIO19 is ADC2_CHANNEL_8. adc2_get_raw() performs a single
+    // native conversion; the settings match the validated Arduino backend.
+    // IDF 4.4 names the ESP32-S3's Arduino-compatible 11 dB setting
+    // ADC_ATTEN_DB_12; ADC_ATTEN_DB_11 is only its deprecated alias.
+    adc2_config_channel_atten(ADC2_CHANNEL_8, ADC_ATTEN_DB_12);
+#endif
     candidate = ReaderButton::UNKNOWN;
     active = ReaderButton::NONE;
-    candidate_since_ms = millis();
+    candidate_since_ms = buttonMillis();
 }
 
 int readButtonRaw() {
+#if defined(ARDUINO)
     return analogRead(BUTTON_ADC_GPIO);
+#else
+    int raw = -1;
+    return adc2_get_raw(ADC2_CHANNEL_8, ADC_WIDTH_BIT_12, &raw) == ESP_OK
+               ? raw : -1;
+#endif
 }
 
 ReaderButton decodeButtonAdc(int raw) {
@@ -60,7 +87,7 @@ ReaderButton readButton() {
 bool pollButtonEvent(ButtonEvent& event) {
     const int raw = readButtonRaw();
     const ReaderButton decoded = decodeButtonAdc(raw);
-    const uint32_t now = millis();
+    const uint32_t now = buttonMillis();
     if (decoded != candidate) {
         candidate = decoded;
         candidate_since_ms = now;
