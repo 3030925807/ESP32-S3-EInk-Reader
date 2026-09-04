@@ -682,11 +682,16 @@ typedef struct {
   uint32_t feeder_iterations[2];
   uint32_t gdma_eof_count;
   uint32_t last_good_line;
-  uint32_t current_frame_index;
+  uint32_t last_frame_index;
   uint32_t last_queue_level_before_empty;
   uint32_t first_empty_frame;
   uint32_t first_empty_line;
   uint32_t first_empty_queue;
+  uint32_t first_empty_queue_level[2];
+  uint32_t first_empty_queue_push_count[2];
+  uint32_t first_empty_queue_pop_count[2];
+  uint32_t first_empty_feeder_iterations[2];
+  uint32_t first_empty_gdma_eof_count;
   uint32_t prefill_timeout_count;
   uint32_t completed_phase_count;
   uint32_t prep_task_stack_size;
@@ -698,7 +703,10 @@ typedef struct {
   uint32_t prep_task_stack_free_min_after_refresh[2];
 } EpdLineQueueDiagnostics;
 
+#define EPD_LINE_QUEUE_DIAGNOSTICS_VERSION 3u
+
 void epd_reset_line_queue_diagnostics(void);
+void epd_finalize_line_queue_diagnostics(void);
 bool epd_get_line_queue_diagnostics(EpdLineQueueDiagnostics* diagnostics);
 
 #ifdef __cplusplus
