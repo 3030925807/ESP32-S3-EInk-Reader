@@ -194,6 +194,23 @@ void IRAM_ATTR calc_epd_input_1ppB(
  * Calculate EPD input for a difference image with one pixel per byte.
  */
 
+static inline uint8_t IRAM_ATTR lookup_difference_pair_nop_unchanged(
+    uint16_t transitions,
+    const uint8_t *conversion_lut
+) {
+  uint8_t output = conversion_lut[transitions];
+  const uint8_t first = transitions & 0xFFu;
+  const uint8_t second = transitions >> 8;
+
+  if ((first & 0x0Fu) == (first >> 4)) {
+    output &= 0xFCu;
+  }
+  if ((second & 0x0Fu) == (second >> 4)) {
+    output &= 0xF3u;
+  }
+  return output;
+}
+
 __attribute__((optimize("O3")))
 void IRAM_ATTR calc_epd_input_1ppB_64k_reference(
     const uint32_t *ld,
@@ -205,28 +222,33 @@ void IRAM_ATTR calc_epd_input_1ppB_64k_reference(
     const uint16_t* lp = (uint16_t*) ld;
 #ifdef RENDER_METHOD_LCD
     for (uint32_t j = 0; j < epd_width / 4; j++) {
-      epd_input[j] = (conversion_lut[lp[2 * j + 1]] << 4) | conversion_lut[lp[2 * j]];
+      epd_input[j] =
+          (lookup_difference_pair_nop_unchanged(lp[2 * j + 1], conversion_lut) << 4) |
+          lookup_difference_pair_nop_unchanged(lp[2 * j], conversion_lut);
     }
 #elif RENDER_METHOD_I2S
   // this is reversed for little-endian, but this is later compensated
   // through the output peripheral.
   for (uint32_t j = 0; j < epd_width / 4; j += 4) {
-    epd_input[j + 2] = conversion_lut[*(lp++)];;
-    epd_input[j + 2] |=  (conversion_lut[*(lp++)] << 4);
-    epd_input[j + 3] = conversion_lut[*(lp++)];;
-    epd_input[j + 3] |=  (conversion_lut[*(lp++)] << 4);
-    epd_input[j + 0] = conversion_lut[*(lp++)];;
-    epd_input[j + 0] |=  (conversion_lut[*(lp++)] << 4);
-    epd_input[j + 1] = conversion_lut[*(lp++)];;
-    epd_input[j + 1] |=  (conversion_lut[*(lp++)] << 4);
+    epd_input[j + 2] = lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut);
+    epd_input[j + 2] |=
+        (lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut) << 4);
+    epd_input[j + 3] = lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut);
+    epd_input[j + 3] |=
+        (lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut) << 4);
+    epd_input[j + 0] = lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut);
+    epd_input[j + 0] |=
+        (lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut) << 4);
+    epd_input[j + 1] = lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut);
+    epd_input[j + 1] |=
+        (lookup_difference_pair_nop_unchanged(*(lp++), conversion_lut) << 4);
   }
 #endif
 }
 
-/* Most full-screen reader updates retain large white regions.  A word of four
- * unchanged-white transitions has one phase-specific output byte; avoid two
- * scattered 64 KiB LUT reads for that common case, while retaining the exact
- * reference lookup for every other input word. */
+/* Most reader updates retain large white regions.  Unchanged pixels in active
+ * difference rows must emit the same NOP as pixels in skipped rows.  Changed
+ * pixels retain their exact phase-specific 64 KiB LUT result. */
 __attribute__((optimize("O3")))
 void IRAM_ATTR calc_epd_input_1ppB_64k_optimized(
     const uint32_t *ld,
@@ -235,15 +257,15 @@ void IRAM_ATTR calc_epd_input_1ppB_64k_optimized(
     uint32_t epd_width
 ) {
 #ifdef RENDER_METHOD_LCD
-  const uint8_t unchanged_white = conversion_lut[0xFFFFu] * 0x11u;
   const uint32_t words = epd_width / 4;
   for (uint32_t j = 0; j < words; ++j) {
     const uint32_t pixels = *ld++;
     if (__builtin_expect(pixels == 0xFFFFFFFFu, 1)) {
-      epd_input[j] = unchanged_white;
+      epd_input[j] = 0;
     } else {
-      epd_input[j] = (conversion_lut[pixels >> 16] << 4) |
-                     conversion_lut[pixels & 0xFFFFu];
+      epd_input[j] =
+          (lookup_difference_pair_nop_unchanged(pixels >> 16, conversion_lut) << 4) |
+          lookup_difference_pair_nop_unchanged(pixels & 0xFFFFu, conversion_lut);
     }
   }
 #elif RENDER_METHOD_I2S
