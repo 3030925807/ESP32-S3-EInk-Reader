@@ -10,7 +10,7 @@ A 7.8-inch, 300 ppi reader for Chinese UTF-8 text, built around an ESP32-S3 and 
 
 | Bookshelf | Reading | Chapter directory |
 |:---:|:---:|:---:|
-| [![Two titles on the bookshelf](assets/preview/shelf.png)](assets/preview/shelf.png) | [![First page of the original story Tide Diary](assets/preview/page.png)](assets/preview/page.png) | [![Chapter number ranges](assets/preview/toc.png)](assets/preview/toc.png) |
+| [![Two titles on the bookshelf](assets/preview/shelf.png)](assets/preview/shelf.png) | [![First page of the original story Tide Diary](assets/preview/page.png)](assets/preview/page.png) | [![Three selectable chapter titles](assets/preview/toc.png)](assets/preview/toc.png) |
 
 These are host-rendered framebuffer dumps from the [original examples](examples/), including the unknown battery indicator. They show layout only. Click a frame for its native 1404 × 1872 view.
 

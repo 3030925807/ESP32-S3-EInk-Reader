@@ -10,7 +10,7 @@
 
 | 书架 | 正文 | 章节目录 |
 |:---:|:---:|:---:|
-| [![双书书架](assets/preview/shelf.png)](assets/preview/shelf.png) | [![潮汐日记首页](assets/preview/page.png)](assets/preview/page.png) | [![按章号分组](assets/preview/toc.png)](assets/preview/toc.png) |
+| [![双书书架](assets/preview/shelf.png)](assets/preview/shelf.png) | [![潮汐日记首页](assets/preview/page.png)](assets/preview/page.png) | [![按原文章名列出目录](assets/preview/toc.png)](assets/preview/toc.png) |
 
 上图由主机程序读取[原创示例](examples/)并导出真实帧缓冲，点击可查看 1404 × 1872 原图。右上角横线表示无电量读数。预览仅展示排版，实屏对比度、闪烁和残影需另行观察。
 

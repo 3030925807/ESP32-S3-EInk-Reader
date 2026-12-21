@@ -73,10 +73,25 @@ def demo(folder, fonts):
         return result.stdout
 
     commands = ("dump shelf.raw\nselect\nindex-source\ndump page.raw\naudit\n"
-                "down\nup\nselect\ndump menu.raw\ndown\nselect\ndump toc.raw\nquit\n")
+                "down\nup\nselect\ndump menu.raw\ndown\nselect\nselect\nselect\ndump toc.raw\n"
+                "down\nselect\nquit\n")
     output = run(commands)
     assert "embedded" in output and "AUDIT " in output and "@ contents" in output, output
     assert "@ reading 2 " in output and "@ reading 1 " in output, output
+    assert "第二章" in output and output.split("@ reading ")[-1].startswith("2 "), output
+
+    def pages(commands):
+        return [int(line.split()[2]) for line in run(commands + "quit\n").splitlines()
+                if line.startswith("@ reading ")]
+
+    # Reopen after jumping. The saved return point is consumed only by a confirmed return.
+    assert pages("select\nselect\ndown\ndown\nselect\n") == [2, 1]
+    assert pages("select\nunconfirmed\ndown\n") == [1, 2]
+    assert pages("select\nup\n") == [1]  # unacknowledged turn did not advance storage
+    assert pages("up\nselect\ndown\ndown\n") == [1, 2]  # wrap to second title, stop at EOF
+    assert pages("select\n") == [1]
+    assert pages("down\nselect\n") == [2]
+    print("PASS chapter jump and return across reopen, progress isolation and unconfirmed turn")
     preview = BUILD / "preview"
     preview.mkdir(exist_ok=True)
     for name in ("shelf", "page", "menu", "toc"):
