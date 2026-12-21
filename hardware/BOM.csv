@@ -1,0 +1,9 @@
+quantity,item,specification,required,notes
+1,panel,ED078KC1 7.8 inch 1872x1404 300 ppi,yes,40-pin 16-bit sample labelled -1.50 V
+1,controller,Vendor derivative of EPDiy V7 with ESP32-S3,yes,16 MB flash and 8 MB octal PSRAM with onboard EPD high voltage and CH340
+1,adapter,Matching seller 34-pin to 40-pin,yes,Verify exact revision and contact order
+1,FFC,Matching 34-pin cable,yes,Orientation and pitch need board-specific verification
+1,microSD,FAT card with writable free space,yes,Two generated fonts need about 30 MB plus books indexes and cache
+1,USB cable,USB-C data and power,yes,For the tested controller
+1,key expander,PCF8574T module,optional,Tested revision 3.3 V at address 0x20
+5,switch,Normally open,optional,External key module only

@@ -1,0 +1,11 @@
+series,target,trigger,pclk_mhz,mode,changed_pixels,drive_us,accepted_to_low_us,accepted_to_settled_us,visual
+body,9/16,usb,40,Q38,294237,798202,1192436,,page_number
+body,10/16,adc,40,Q38,295884,798215,1331097,,clean_background
+body,11/16,adc,40,Q38,300126,798220,1202630,,clear_text
+menu,down,usb,40,DU22,,462164,860250,,checked
+menu,up,usb,40,DU22,,462164,860258,,checked
+raw_cache,chapter_page_7,reader,40,clean16_DU20,,,4702888,5270597,completed
+compressed_trial,book_page_44,program,40,Q38,,,1192001,,ungraded
+compressed_trial,book_page_45,program,40,Q38,,,1192011,,ungraded
+compressed_trial,book_page_46,program,40,Q38,,,1192015,,ungraded
+compressed_trial,book_page_47,program,40,clean16_DU20,,,4178785,4766401,ungraded
