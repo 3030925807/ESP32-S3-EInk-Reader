@@ -14,6 +14,22 @@ A 7.8-inch, 300 ppi reader for Chinese UTF-8 text, built around an ESP32-S3 and 
 
 These are host-rendered framebuffer dumps from the [original examples](examples/), including the unknown battery indicator. They show layout only. Click a frame for its native 1404 × 1872 view.
 
+## Project Background & Contributions
+
+This project aims to make high-resolution e-paper displays more accessible on resource-constrained embedded platforms, addressing challenges in Chinese text rendering, display latency, memory management and ghosting.
+
+Building upon ESP32-S3 and EPDiy, the project provides several reusable engineering contributions:
+
+- **High-resolution display optimization** — Optimized data delivery and refresh scheduling, achieving approximately 0.8 seconds of panel drive time and 1.2–1.3 seconds per prefetched fast page turn at 1872 × 1404 resolution in prototype tests.
+
+- **Chinese text rendering** — A custom C++ pagination engine, compact font indexing and UTF-8 processing pipeline shared between desktop and embedded environments.
+
+- **Refresh quality and performance** — Experimental evaluation of multiple refresh strategies, with adaptive refresh policies to balance latency, image quality and accumulated ghosting.
+
+- **Reproducible development resources** — Open-source firmware, hardware integration notes, offline regression tests, performance measurements and documented engineering challenges.
+
+We aim to lower the development barriers for e-paper applications and provide reusable technical foundations for digital readers, low-power information terminals, electronic signage and embedded human-machine interfaces.
+
 ## What works
 
 | Feature | Evidence and limits |
