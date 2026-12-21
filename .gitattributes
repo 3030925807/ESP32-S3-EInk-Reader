@@ -1,0 +1,12 @@
+# Example byte offsets and font notices are part of reproducibility.
+examples/*.txt text eol=lf
+assets/fonts/*.txt -text
+*.png binary
+# Keep the tested source snapshots byte-for-byte, including line endings.
+firmware/** -text
+libraries/** -text
+third_party/** -text
+*.py text eol=lf
+*.md text eol=lf
+*.csv text eol=lf
+*.ps1 text eol=lf

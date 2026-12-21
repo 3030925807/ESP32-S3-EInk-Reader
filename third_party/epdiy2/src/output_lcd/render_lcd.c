@@ -21,6 +21,7 @@ extern void epdiy_diagnostic_detail(uint32_t stage, uint32_t value);
 #include "../output_common/line_queue.h"
 #include "../output_common/lut.h"
 #include "../output_common/render_context.h"
+#include "p13_scan_trace.h"
 
 #ifndef EPDY_STARVATION_DIAGNOSTICS
 #define EPDY_STARVATION_DIAGNOSTICS 0
@@ -302,6 +303,7 @@ static void IRAM_ATTR handle_lcd_frame_done(RenderContext_t *ctx) {
     epd_lcd_frame_done_cb(NULL, NULL);
     epd_lcd_line_source_cb(NULL, NULL);
 
+    epdiy_diagnostic_detail(P13_SCAN_FRAME_DONE_ISR, 0);
     BaseType_t task_awoken = pdFALSE;
     xSemaphoreGiveFromISR(ctx->frame_done, &task_awoken);
 
@@ -399,6 +401,7 @@ void lcd_do_update(RenderContext_t *ctx) {
 
 void epd_push_pixels_lcd(RenderContext_t *ctx, short time, int color) {
     epd_set_mode(1);
+    epdiy_diagnostic_detail(P13_SCAN_AFTER_MODE_SETUP, 0);
     ctx->current_frame = 0;
     epd_lcd_frame_done_cb((frame_done_func_t)handle_lcd_frame_done, ctx);
     if (color == 0) {
@@ -410,7 +413,9 @@ void epd_push_pixels_lcd(RenderContext_t *ctx, short time, int color) {
     }
     epd_lcd_start_frame();
     xSemaphoreTake(ctx->frame_done, portMAX_DELAY);
+    epdiy_diagnostic_detail(P13_SCAN_AFTER_WAIT, 0);
     epd_set_mode(0);
+    epdiy_diagnostic_detail(P13_SCAN_AFTER_MODE_STOP, 0);
 }
 
 #define int_min(a, b) (((a) < (b)) ? (a) : (b))
